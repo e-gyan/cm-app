@@ -37,16 +37,156 @@
     </script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
+      :root {
+        --theme-50: #eef2ff;
+        --theme-100: #e0e7ff;
+        --theme-200: #c7d2fe;
+        --theme-300: #a5b4fc;
+        --theme-400: #818cf8;
+        --theme-500: #6366f1;
+        --theme-600: #4f46e5;
+        --theme-700: #4338ca;
+        --theme-800: #3730a3;
+        --theme-900: #312e81;
+        --enter-opacity: 1;
+        --enter-scale: 1;
+        --enter-tx: 0px;
+        --enter-ty: 0px;
+      }
+
       body {
         font-family: 'Inter', sans-serif;
-        background-color: #f3f4f6;
+        background-color: #f8fafc;
+        background-image:
+          radial-gradient(at 0% 0%, var(--theme-50, #eef2ff) 0px, transparent 55%),
+          radial-gradient(at 100% 0%, var(--theme-100, #e0e7ff) 0px, transparent 45%),
+          radial-gradient(at 50% 100%, #f1f5f9 0px, transparent 60%);
+        background-attachment: fixed;
+        -webkit-font-smoothing: antialiased;
+        transition: background-color 0.35s ease;
       }
-      .hide-scrollbar::-webkit-scrollbar {
+
+      /* Smooth custom scrollbars */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(148, 163, 184, 0.35);
+        border-radius: 9999px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--theme-400, #818cf8);
+      }
+
+      .hide-scrollbar::-webkit-scrollbar,
+      .no-scrollbar::-webkit-scrollbar {
         display: none;
       }
-      .hide-scrollbar {
+      .hide-scrollbar,
+      .no-scrollbar {
         -ms-overflow-style: none;
         scrollbar-width: none;
+      }
+
+      /* Complete Entrance and Micro-Interaction Animation Engine */
+      @keyframes cmEnter {
+        from {
+          opacity: var(--enter-opacity, 1);
+          transform: translate3d(var(--enter-tx, 0px), var(--enter-ty, 0px), 0) scale(var(--enter-scale, 1));
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0) scale(1);
+        }
+      }
+
+      .animate-in {
+        animation-name: cmEnter;
+        animation-duration: 280ms;
+        animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+        animation-fill-mode: both;
+        --enter-opacity: 1;
+        --enter-scale: 1;
+        --enter-tx: 0px;
+        --enter-ty: 0px;
+      }
+      .fade-in {
+        --enter-opacity: 0;
+      }
+      .zoom-in-95 {
+        --enter-scale: 0.95;
+      }
+      .slide-in-from-bottom-2 {
+        --enter-ty: 0.5rem;
+      }
+      .slide-in-from-bottom-3 {
+        --enter-ty: 0.75rem;
+      }
+      .slide-in-from-bottom-4 {
+        --enter-ty: 1rem;
+      }
+      .slide-in-from-bottom-5 {
+        --enter-ty: 1.25rem;
+      }
+      .slide-in-from-top-1 {
+        --enter-ty: -0.25rem;
+      }
+      .slide-in-from-top-2 {
+        --enter-ty: -0.5rem;
+      }
+      .slide-in-from-left-2 {
+        --enter-tx: -0.5rem;
+      }
+      .slide-in-from-right {
+        --enter-tx: 100%;
+      }
+
+      @keyframes cmBlob {
+        0%, 100% {
+          transform: translate(0px, 0px) scale(1);
+        }
+        33% {
+          transform: translate(24px, -32px) scale(1.08);
+        }
+        66% {
+          transform: translate(-18px, 18px) scale(0.94);
+        }
+      }
+      .animate-blob {
+        animation: cmBlob 9s infinite ease-in-out;
+      }
+      .animation-delay-2000 {
+        animation-delay: 2s;
+      }
+      .animation-delay-4000 {
+        animation-delay: 4s;
+      }
+
+      @keyframes cmPulseOnce {
+        0% {
+          transform: scale(1);
+        }
+        50% {
+          transform: scale(1.16);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      .animate-pulse-once {
+        animation: cmPulseOnce 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      }
+
+      /* Interactive tactile button and card flow */
+      button:not(:disabled) {
+        transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, box-shadow 180ms ease, border-color 180ms ease, color 180ms ease;
+      }
+      button:not(:disabled):active {
+        transform: scale(0.97);
       }
     </style>
   </head>

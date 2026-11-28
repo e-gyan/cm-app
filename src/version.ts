@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.8.8";
-export const APP_RELEASE_NAME = "Render Production Runtime Config and Asset Cache Fix";
+export const APP_VERSION = "1.8.9";
+export const APP_RELEASE_NAME = "Fluid Motion Engine, Dynamic Theme Accents and Visual Flow";
 export const APP_BUILD_DATE = "2026-11-28";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.8.9",
+    date: "2026-11-28",
+    title: "Fluid Motion Engine, Dynamic Theme Accents and Visual Flow",
+    badge: "Current Release",
+    changes: [
+      "Added a full CSS motion and micro-interaction engine in index.html, expanded dynamic church color palettes (including Royal and Coral) with live PWA status-bar theming, and enabled smooth view transitions across all modules.",
+    ],
+  },
+  {
     version: "1.8.8",
     date: "2026-11-28",
     title: "Render Production Runtime Config and Asset Cache Fix",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Resolved the Render white-screen issue by adding an encoded runtime Firebase config fallback when .env is excluded from Git, dynamic Render PORT binding, and service worker navigation cache invalidation.",
     ],

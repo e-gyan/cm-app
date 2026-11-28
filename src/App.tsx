@@ -1436,7 +1436,8 @@ const App: React.FC = () => {
             })()}
 
             <div
-              className="animate-in fade-in slide-in-from-bottom-4 duration-500 relative"
+              key={currentView}
+              className="animate-in fade-in slide-in-from-bottom-3 duration-300 relative"
               style={{ display: activeSuiteApp === "cm-app" ? "block" : "none" }}
             >
               {showDashboard && visitedViews.has(View.DASHBOARD) && (
