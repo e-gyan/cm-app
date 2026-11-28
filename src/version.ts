@@ -16,16 +16,34 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.8.5";
-export const APP_RELEASE_NAME = "Dynamic Builder Date Ranges, Detail Modes & Top Consistency";
-export const APP_BUILD_DATE = "2026-11-17";
+export const APP_VERSION = "1.8.7";
+export const APP_RELEASE_NAME = "Structured Smart Paste Headings and GitHub Secret Protection";
+export const APP_BUILD_DATE = "2026-11-28";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.8.7",
+    date: "2026-11-28",
+    title: "Structured Smart Paste Headings and GitHub Secret Protection",
+    badge: "Current Release",
+    changes: [
+      "Excluded .env files from Git tracking to protect API keys on GitHub while keeping local and production runtime access, and upgraded Smart Paste to recognize church and role headings (I, K, LJ, UJ, Members, FNFs, First Timers, Teachers) and ignore already-marked attendees.",
+    ],
+  },
+  {
+    version: "1.8.6",
+    date: "2026-11-28",
+    title: "Enterprise Documentation and Copy Standards",
+    badge: "Previous Release",
+    changes: [
+      "Published enterprise README documentation covering architecture, components, security, and versioning standards while replacing ampersands with 'and'.",
+    ],
+  },
+  {
     version: "1.8.5",
     date: "2026-11-17",
-    title: "Dynamic Builder Date Ranges, Detail Modes & Top Consistency",
-    badge: "Current Release",
+    title: "Dynamic Builder Date Ranges, Detail Modes and Top Consistency",
+    badge: "Previous Release",
     changes: [
       "Enhanced Dynamic Builder with Day, Week, This Month, Quarter, Year, and Custom date ranges, Summary vs. Detailed modes, Top Consistent tracking, and concise non-repetitive labels.",
     ],
