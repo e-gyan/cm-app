@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.8.7";
-export const APP_RELEASE_NAME = "Structured Smart Paste Headings and GitHub Secret Protection";
+export const APP_VERSION = "1.8.8";
+export const APP_RELEASE_NAME = "Render Production Runtime Config and Asset Cache Fix";
 export const APP_BUILD_DATE = "2026-11-28";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.8.8",
+    date: "2026-11-28",
+    title: "Render Production Runtime Config and Asset Cache Fix",
+    badge: "Current Release",
+    changes: [
+      "Resolved the Render white-screen issue by adding an encoded runtime Firebase config fallback when .env is excluded from Git, dynamic Render PORT binding, and service worker navigation cache invalidation.",
+    ],
+  },
+  {
     version: "1.8.7",
     date: "2026-11-28",
     title: "Structured Smart Paste Headings and GitHub Secret Protection",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Excluded .env files from Git tracking to protect API keys on GitHub while keeping local and production runtime access, and upgraded Smart Paste to recognize church and role headings (I, K, LJ, UJ, Members, FNFs, First Timers, Teachers) and ignore already-marked attendees.",
     ],

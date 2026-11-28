@@ -1,5 +1,5 @@
-const CACHE_NAME = "cm-ministry-pwa-v1";
-const CORE_ASSETS = ["/", "/index.html", "/manifest.json", "/icon-192.svg", "/icon-512.svg"];
+const CACHE_NAME = "cm-ministry-pwa-v2";
+const CORE_ASSETS = ["/manifest.json", "/icon-192.svg", "/icon-512.svg"];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -24,6 +24,23 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  // For HTML navigation requests, always try network first so new Render deployments load fresh asset hashes
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const cloned = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", cloned));
+          }
+          return response;
+        })
+        .catch(() => caches.match("/index.html"))
+    );
+    return;
+  }
+
+  // For static assets, try network first and fallback to exact cached asset (never fallback .js to index.html)
   event.respondWith(
     fetch(event.request)
       .then((response) => {
@@ -33,7 +50,7 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/index.html")))
+      .catch(() => caches.match(event.request))
   );
 });
 

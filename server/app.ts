@@ -25,7 +25,12 @@ export async function createApp() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*all", (_req, res) => {
+    app.get("*all", (req, res) => {
+      // Never return index.html for missing static assets (.js, .css, .map)
+      if (req.path.startsWith("/assets/") || /\.(js|css|map|png|svg|ico|webp)$/i.test(req.path)) {
+        res.status(404).end();
+        return;
+      }
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
@@ -34,7 +39,7 @@ export async function createApp() {
 }
 
 export async function startServer() {
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
   const app = await createApp();
 
   app.listen(PORT, "0.0.0.0", () => {
