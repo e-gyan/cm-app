@@ -568,7 +568,7 @@ const Settings: React.FC<SettingsProps> = ({
         <div className="border-b border-slate-100 pb-4">
           <h3 className="font-extrabold text-lg text-slate-800 flex items-center gap-2">
             <Layers className="text-indigo-600" size={22} />
-            Components &amp; Attendance
+            Components and Attendance
           </h3>
           <p className="text-xs text-slate-500 font-medium mt-1">
             Set FNF rules, attendance days, badge display, and alerts.
@@ -583,7 +583,7 @@ const Settings: React.FC<SettingsProps> = ({
                 Policy 1
               </span>
               <h4 className="font-bold text-base text-slate-800">
-                First Timers &amp; FNFs
+                First Timers and FNFs
               </h4>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
                 Combine First Timers and FNFs, or keep them separate.
@@ -645,7 +645,7 @@ const Settings: React.FC<SettingsProps> = ({
                 <div>
                   <div className="font-bold text-sm text-slate-800 flex items-center gap-2">
                     <UserCheck size={16} className={!isCombined ? "text-indigo-600" : "text-slate-400"} />
-                    Separate First Timers &amp; FNFs
+                    Separate First Timers and FNFs
                   </div>
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                     1 session = <strong>First Timer</strong>; 2+ sessions = <strong>FNF</strong>.
@@ -710,7 +710,7 @@ const Settings: React.FC<SettingsProps> = ({
               },
               {
                 id: "SUNDAY_AND_WEDNESDAY",
-                title: "Sundays & Wednesdays",
+                title: "Sundays and Wednesdays",
                 desc: "Count Sunday and Wednesday services.",
               },
               {
@@ -1083,7 +1083,7 @@ const Settings: React.FC<SettingsProps> = ({
   const visibleSettingsTabs = useMemo(() => {
     const tabs: { id: "GENERAL" | "COMPONENTS" | "ALLOCATIONS" | "CHURCHES" | "ORGANIZATION" | "THEME" | "PERMISSIONS" | "CLOUD" | "MAINTENANCE"; label: string; icon: any }[] = [
       { id: "GENERAL", label: "General", icon: SettingsIcon },
-      { id: "COMPONENTS", label: "Components & Attendance", icon: Layers },
+      { id: "COMPONENTS", label: "Components and Attendance", icon: Layers },
       { id: "ALLOCATIONS", label: "Shepherd Allocations", icon: Users },
       { id: "CHURCHES", label: "Church Branches", icon: Database },
       { id: "ORGANIZATION", label: "Organization Structure", icon: List },
@@ -1128,8 +1128,8 @@ const Settings: React.FC<SettingsProps> = ({
         )}
       </div>
 
-      {/* Mobile Collapsible Navigation Selector */}
-      <div className="md:hidden bg-white p-3.5 rounded-2xl border border-slate-100 shadow-sm space-y-2.5">
+      {/* Mobile Static/Sticky Collapsible Navigation Selector */}
+      <div className="md:hidden sticky top-2 z-30 bg-white/95 backdrop-blur-md p-3.5 rounded-2xl border border-slate-200/80 shadow-md space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             {(() => {
@@ -1214,8 +1214,8 @@ const Settings: React.FC<SettingsProps> = ({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-        {/* Desktop Sidebar (Collapsible) */}
-        <div className={`hidden md:block transition-all duration-300 ${isSettingsMenuCollapsed ? "md:col-span-1" : "md:col-span-3"} space-y-2`}>
+        {/* Desktop Sidebar (Static/Sticky as user scrolls down page) */}
+        <div className={`hidden md:block sticky top-4 self-start max-h-[calc(100vh-2rem)] overflow-y-auto no-scrollbar z-20 transition-all duration-300 ${isSettingsMenuCollapsed ? "md:col-span-1" : "md:col-span-3"} space-y-2`}>
           {/* Header with Collapse / Expand Toggle */}
           <div className="flex items-center justify-between px-2 mb-2">
             {!isSettingsMenuCollapsed && (
@@ -1402,7 +1402,7 @@ const Settings: React.FC<SettingsProps> = ({
                   Manage Branches
                 </h3>
                 <span className="text-xs bg-slate-100 text-slate-500 px-2 py-1 rounded">
-                  Drag & drop support coming soon
+                  Drag and drop support coming soon
                 </span>
               </div>
 

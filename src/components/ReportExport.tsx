@@ -10,7 +10,7 @@ import {
   isVisitorMember,
   isFnfCombined,
 } from "../types";
-import { getPrecedingWednesday } from "../lib/dateUtils";
+import { getPrecedingWednesday, isBirthdayThisWeek, isBirthdayInDateRange } from "../lib/dateUtils";
 import {
   Copy,
   FileText,
@@ -1660,7 +1660,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                   <Users size={20} className="text-indigo-200" />
                 </span>
                 <h3 className="text-xl font-bold">
-                  {isLeadershipViewer ? "Shepherd & Member Division" : `My Shepherd Cohort (${shepherdOwnChurch} Church)`}
+                  {isLeadershipViewer ? "Shepherd and Member Division" : `My Shepherd Cohort (${shepherdOwnChurch} Church)`}
                 </h3>
               </div>
               <p className="text-indigo-200 text-xs md:text-sm">
@@ -2337,7 +2337,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
           ? `${promotionChurchFilter} CHURCH`
           : "ALL CHURCHES";
 
-    let text = `*DUE SOON & ATTENDANCE WATCH (${scopeTitle})*\n`;
+    let text = `*DUE SOON AND ATTENDANCE WATCH (${scopeTitle})*\n`;
     text += `==============================\n\n`;
 
     if (promotionsDueList.length > 0 && dueSoonSectionTab !== "BEHIND") {
@@ -2376,11 +2376,11 @@ const ReportExport: React.FC<ReportExportProps> = ({
             <div>
               <h3 className="text-lg md:text-xl font-extrabold tracking-tight flex items-center gap-2">
                 <GraduationCap size={20} className="text-indigo-300" />
-                Due Soon &amp; Attendance Watch
+                Due Soon and Attendance Watch
               </h3>
               <p className="text-indigo-200 text-xs mt-0.5">
                 {!isLeadershipViewer
-                  ? `${shepherdOwnChurch} Church — Transitions (< 3 months) & Attendance Watch`
+                  ? `${shepherdOwnChurch} Church — Transitions (< 3 months) and Attendance Watch`
                   : "Upcoming church age transitions (< 3 months) and members behind in attendance."}
               </p>
             </div>
@@ -2859,15 +2859,17 @@ const ReportExport: React.FC<ReportExportProps> = ({
       }))
       .filter((x) => x.summary.hasVacationConfigured || x.summary.hasExcusedBreak);
 
-    // Birthdays matching period months
-    const startMonthNum = parseInt(startStr.split("-")[1] || "1", 10);
-    const endMonthNum = parseInt(endStr.split("-")[1] || "1", 10);
+    // Birthdays matching the selected period (reactive to immediate DOB additions)
     const periodBirthdays = scopedChildren.filter((m) => {
       if (!m.birthDate) return false;
-      const mNum = parseInt(m.birthDate.split("-")[1] || "0", 10);
-      if (dynamicRangeMode === "YEAR") return mNum >= 1 && mNum <= 12;
-      if (startMonthNum <= endMonthNum) return mNum >= startMonthNum && mNum <= endMonthNum;
-      return mNum >= startMonthNum || mNum <= endMonthNum;
+      if (dynamicRangeMode === "SINGLE" || dynamicRangeMode === "WEEK") {
+        return (
+          isBirthdayInDateRange(m.birthDate, startStr, endStr) ||
+          isBirthdayThisWeek(m.birthDate, anchorDate)
+        );
+      }
+      if (dynamicRangeMode === "YEAR") return true;
+      return isBirthdayInDateRange(m.birthDate, startStr, endStr);
     });
 
     const missingContact = scopedChildren.filter((m) => !m.parentPhone && !m.phone);
@@ -2880,6 +2882,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       endStr,
       periodLabel,
       sessionDatesCount: uniqueDates.length,
+      dateTotals,
       totalCheckIns,
       avgPerSession,
       peakSession,
@@ -2932,8 +2935,23 @@ const ReportExport: React.FC<ReportExportProps> = ({
     const isDetailed = dynamicDetailLevel === "DETAILED";
     const isMultiSession = snap.sessionDatesCount > 1 || dynamicRangeMode !== "SINGLE";
     const scopeTitle = snap.scopeChurch === "ALL" ? "ALL CHURCHES" : `${snap.scopeChurch} CHURCH`;
+    const modeTitle = isDetailed ? "DETAILED REPORT" : "SUMMARY REPORT";
 
-    let out = `*DYNAMIC REPORT — ${scopeTitle}*\n`;
+    const summarizeByChurchAndGender = (list: Member[]) => {
+      const chCounts: string[] = [];
+      ["I", "K", "LJ", "UJ"].forEach((ch) => {
+        const c = list.filter((m) => m.assignedChurch === ch).length;
+        if (c > 0) chCounts.push(`${ch}: ${c}`);
+      });
+      const males = list.filter((m) => m.gender === "MALE").length;
+      const females = list.filter((m) => m.gender === "FEMALE").length;
+      return {
+        churchLine: chCounts.length > 0 ? chCounts.join(" | ") : "None",
+        genderLine: `Male: ${males} | Female: ${females}`,
+      };
+    };
+
+    let out = `*DYNAMIC ${modeTitle} — ${scopeTitle}*\n`;
     out += `Period: ${snap.periodLabel}\n`;
     out += `==============================\n\n`;
 
@@ -2951,17 +2969,37 @@ const ReportExport: React.FC<ReportExportProps> = ({
       }
       out += `• Unique Present: ${snap.presentMembersAll.length} (Children: ${snap.presentChildren.length} | Shepherds: ${snap.presentShepherds.length})\n`;
       out += `• Categories: Members (${snap.presentRegularMembers.length}) | First Timers (${snap.presentFirstTimers.length}) | FNFs (${snap.presentFnfs.length})\n`;
-      out += `• Services: Joy (${snap.serviceBreakdown.JOY}) | Enlargement (${snap.serviceBreakdown.ENLARGEMENT}) | Special (${snap.serviceBreakdown.SPECIAL})\n\n`;
+      out += `• Services: Joy (${snap.serviceBreakdown.JOY}) | Enlargement (${snap.serviceBreakdown.ENLARGEMENT}) | Special (${snap.serviceBreakdown.SPECIAL})\n`;
+      if (isDetailed) {
+        const breakdown = summarizeByChurchAndGender(snap.presentChildren);
+        out += `• Children by Church: ${breakdown.churchLine}\n`;
+        out += `• Children by Gender: ${breakdown.genderLine}\n`;
+        if (snap.dateTotals && snap.dateTotals.size > 1) {
+          const sessionParts: string[] = [];
+          Array.from(snap.dateTotals.entries())
+            .sort(([a], [b]) => a.localeCompare(b))
+            .forEach(([dt, cnt]) => {
+              sessionParts.push(`${formatDateDDMMYYYY(dt)}: ${cnt}`);
+            });
+          out += `• Session Trend: ${sessionParts.join(" | ")}\n`;
+        }
+      }
+      out += `\n`;
     }
 
     if (dynamicSelectedModules.has("present_members")) {
       out += `*MEMBERS (${snap.presentRegularMembers.length})*\n`;
       if (snap.presentRegularMembers.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const stats = summarizeByChurchAndGender(snap.presentRegularMembers);
+        out += `• Total Present Members: ${snap.presentRegularMembers.length}\n`;
+        out += `• By Church: ${stats.churchLine}\n`;
+        out += `• By Gender: ${stats.genderLine}\n\n`;
       } else {
         snap.presentRegularMembers.forEach((m, i) => {
           const freq = snap.presentCountByMember.get(m.id) || 1;
-          const freqTag = isMultiSession && isDetailed ? ` (${freq}/${snap.sessionDatesCount})` : "";
+          const freqTag = isMultiSession ? ` (${freq}/${Math.max(1, snap.sessionDatesCount)})` : "";
           out += `${i + 1}. ${m.name} [${m.assignedChurch || ""}]${freqTag}\n`;
         });
         out += `\n`;
@@ -2972,12 +3010,17 @@ const ReportExport: React.FC<ReportExportProps> = ({
       out += `*FIRST TIMERS (${snap.presentFirstTimers.length})*\n`;
       if (snap.presentFirstTimers.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const stats = summarizeByChurchAndGender(snap.presentFirstTimers);
+        out += `• Total First Timers: ${snap.presentFirstTimers.length}\n`;
+        out += `• By Church: ${stats.churchLine}\n`;
+        out += `• By Gender: ${stats.genderLine}\n\n`;
       } else {
         snap.presentFirstTimers.forEach((m, i) => {
           const g = m.gender === "MALE" ? "Male" : m.gender === "FEMALE" ? "Female" : "N/A";
           const c = (m.parentPhone || m.phone || "").trim() || "N/A";
           const loc = (m.address || "").trim() || "N/A";
-          out += `${i + 1}. ${m.name} (${g} | ${c} | ${loc})\n`;
+          out += `${i + 1}. ${m.name} (${g} | ${c} | ${loc}) [${m.assignedChurch || ""}]\n`;
         });
         out += `\n`;
       }
@@ -2987,11 +3030,17 @@ const ReportExport: React.FC<ReportExportProps> = ({
       out += `*FNFS (${snap.presentFnfs.length})*\n`;
       if (snap.presentFnfs.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const stats = summarizeByChurchAndGender(snap.presentFnfs);
+        out += `• Total Attending FNFs: ${snap.presentFnfs.length}\n`;
+        out += `• By Church: ${stats.churchLine}\n`;
+        out += `• By Gender: ${stats.genderLine}\n\n`;
       } else {
         snap.presentFnfs.forEach((m, i) => {
           const freq = snap.presentCountByMember.get(m.id) || 1;
-          const freqTag = isMultiSession && isDetailed ? ` (${freq}x)` : "";
-          out += `${i + 1}. ${m.name} [${m.assignedChurch || ""}]${freqTag}\n`;
+          const freqTag = isMultiSession ? ` (${freq}x)` : "";
+          const contact = (m.parentPhone || m.phone || "").trim();
+          out += `${i + 1}. ${m.name} [${m.assignedChurch || ""}]${freqTag}${contact ? ` | ${contact}` : ""}\n`;
         });
         out += `\n`;
       }
@@ -3001,44 +3050,93 @@ const ReportExport: React.FC<ReportExportProps> = ({
       out += `*TOP CONSISTENT (${snap.topConsistentChildren.length})*\n`;
       if (snap.topConsistentChildren.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const maxSessions = Math.max(1, snap.sessionDatesCount);
+        const fullConsistent = snap.topConsistentChildren.filter((x) => x.count >= maxSessions).length;
+        const topItem = snap.topConsistentChildren[0];
+        out += `• 100% Consistent Attendees: ${fullConsistent} (across ${maxSessions} ${maxSessions === 1 ? "session" : "sessions"})\n`;
+        if (topItem) {
+          out += `• Highest Attendance: ${topItem.member.name} [${topItem.member.assignedChurch || ""}] (${topItem.count}/${maxSessions})\n`;
+        }
+        out += `\n`;
       } else {
+        const maxSessions = Math.max(1, snap.sessionDatesCount);
         snap.topConsistentChildren.forEach((item, i) => {
-          out += `${i + 1}. ${item.member.name} [${item.member.assignedChurch || ""}] — ${item.count}/${Math.max(1, snap.sessionDatesCount)}\n`;
+          const pct = Math.round((item.count / maxSessions) * 100);
+          out += `${i + 1}. ${item.member.name} [${item.member.assignedChurch || ""}] — ${item.count}/${maxSessions} (${pct}%)\n`;
         });
         out += `\n`;
       }
     }
 
     if (dynamicSelectedModules.has("shepherds_present")) {
-      out += `*SHEPHERDS & PUNCTUALITY (${snap.presentShepherds.length})*\n`;
-      out += `• Punctual Check-Ins: ${snap.punctualCount}\n`;
-      if (isDetailed) {
+      out += `*SHEPHERDS AND PUNCTUALITY (${snap.presentShepherds.length})*\n`;
+      const stats = summarizeByChurchAndGender(snap.presentShepherds);
+      out += `• Active Shepherds Present: ${snap.presentShepherds.length} | Punctual Check-Ins: ${snap.punctualCount}\n`;
+      if (!isDetailed) {
+        out += `• By Church: ${stats.churchLine}\n\n`;
+      } else {
         snap.presentShepherds.forEach((s, i) => {
           const freq = snap.presentCountByMember.get(s.id) || 1;
           out += `${i + 1}. ${s.name} [${s.assignedChurch || "CM"}]${isMultiSession ? ` (${freq}x)` : ""}\n`;
+        });
+        out += `\n`;
+      }
+    }
+
+    if (dynamicSelectedModules.has("outreach_summary")) {
+      out += `*OUTREACH AND FOLLOW-UP*\n`;
+      const completedVisits = snap.completedOutreach.filter((s) => s.sessionType !== "CALL").length;
+      const completedCalls = snap.completedOutreach.filter((s) => s.sessionType === "CALL").length;
+      out += `• Completed: ${snap.completedOutreach.length} (Visits: ${completedVisits} | Calls: ${completedCalls} | ${snap.visitedChildrenCount} children reached)\n`;
+      out += `• Pending Sessions: ${snap.pendingOutreach.length}\n`;
+      if (isDetailed && (snap.completedOutreach.length > 0 || snap.pendingOutreach.length > 0)) {
+        const allOutreach = [...snap.completedOutreach, ...snap.pendingOutreach];
+        allOutreach.forEach((s, i) => {
+          const shepherd = data.members.find((m) => m.id === s.teacherId)?.name || "Shepherd";
+          const typeLabel = s.sessionType === "CALL" ? "Call" : "Visit";
+          const reachedCount = s.visitedMemberIds?.length || 0;
+          out += `${i + 1}. ${s.date} — ${typeLabel} by ${shepherd} (${reachedCount} children • ${s.status})\n`;
         });
       }
       out += `\n`;
     }
 
-    if (dynamicSelectedModules.has("outreach_summary")) {
-      out += `*OUTREACH & FOLLOW-UP*\n`;
-      out += `• Completed: ${snap.completedOutreach.length} (${snap.visitedChildrenCount} reached) | Pending: ${snap.pendingOutreach.length}\n\n`;
-    }
-
     if (dynamicSelectedModules.has("prayer_summary")) {
-      out += `*PRAYER & INTERCESSION*\n`;
-      out += `• Completed: ${snap.completedPrayers.length} (${snap.totalPrayerMins} mins) | Pending: ${snap.pendingPrayers.length}\n\n`;
+      out += `*PRAYER AND INTERCESSION*\n`;
+      out += `• Completed Slots: ${snap.completedPrayers.length} (${snap.totalPrayerMins} mins logged) | Pending: ${snap.pendingPrayers.length}\n`;
+      if (isDetailed && (snap.completedPrayers.length > 0 || snap.pendingPrayers.length > 0)) {
+        const allPrayers = [...snap.completedPrayers, ...snap.pendingPrayers];
+        allPrayers.forEach((p, i) => {
+          const shepherd = data.members.find((m) => m.id === p.teacherId)?.name || "Shepherd";
+          const mins = Number(p.durationMins) > 0 ? `${p.durationMins} mins` : "30 mins";
+          out += `${i + 1}. ${p.date} — ${shepherd} (${p.isCompleted ? `Completed • ${mins}` : "Pending"})\n`;
+        });
+      }
+      out += `\n`;
     }
 
     if (dynamicSelectedModules.has("due_soon_transitions")) {
       out += `*DUE SOON (< 3 MOS) (${snap.dueSoonItems.length})*\n`;
       if (snap.dueSoonItems.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const within3 = snap.dueSoonItems.filter((x) => x.isWithinThreeMonths).length;
+        const overdue = snap.dueSoonItems.filter((x) => x.isOverdue).length;
+        const byPath: Record<string, number> = {};
+        snap.dueSoonItems.forEach((x) => {
+          const key = `${x.fromChurch}→${x.toChurch}`;
+          byPath[key] = (byPath[key] || 0) + 1;
+        });
+        const pathSummary = Object.entries(byPath)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(" | ");
+        out += `• Due Within 3 Months: ${within3} | Overdue: ${overdue}\n`;
+        out += `• Transitions: ${pathSummary || "None"}\n\n`;
       } else {
         snap.dueSoonItems.forEach((item, i) => {
-          const phone = isDetailed ? ` | ${item.member.parentPhone || item.member.phone || "N/A"}` : "";
-          out += `${i + 1}. ${item.member.name} (${item.fromChurch} → ${item.toChurch} | ${item.currentAgeText}) — ${item.monthsRemainingText}${phone}\n`;
+          const phone = item.member.parentPhone || item.member.phone || "N/A";
+          out += `${i + 1}. ${item.member.name} (${item.fromChurch} → ${item.toChurch} | ${item.currentAgeText}) — ${item.monthsRemainingText} | Contact: ${phone}\n`;
         });
         out += `\n`;
       }
@@ -3048,10 +3146,21 @@ const ReportExport: React.FC<ReportExportProps> = ({
       out += `*ATTENDANCE BEHIND (< 50%) (${snap.behindItems.length})*\n`;
       if (snap.behindItems.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const chParts: string[] = [];
+        ["I", "K", "LJ", "UJ"].forEach((ch) => {
+          const c = snap.behindItems.filter((x) => x.church === ch).length;
+          if (c > 0) chParts.push(`${ch}: ${c}`);
+        });
+        const avgRate = Math.round(
+          snap.behindItems.reduce((sum, x) => sum + x.rate, 0) / snap.behindItems.length
+        );
+        out += `• Members Behind (< 50%): ${snap.behindItems.length} (Avg Rate: ${avgRate}%)\n`;
+        out += `• By Church: ${chParts.join(" | ") || "None"}\n\n`;
       } else {
         snap.behindItems.forEach((item, i) => {
-          const contact = isDetailed ? ` | ${item.member.parentPhone || item.member.phone || "N/A"}` : "";
-          out += `${i + 1}. ${item.member.name} [${item.church}] — ${item.attended}/${item.total} (${item.rate}%)${contact}\n`;
+          const contact = item.member.parentPhone || item.member.phone || "N/A";
+          out += `${i + 1}. ${item.member.name} [${item.church}] — ${item.attended}/${item.total} (${item.rate}%) | Shepherd: ${item.shepherdName} | Contact: ${contact}\n`;
         });
         out += `\n`;
       }
@@ -3061,6 +3170,12 @@ const ReportExport: React.FC<ReportExportProps> = ({
       out += `*EXCUSED BREAKS (${snap.excusedBreakItems.length})*\n`;
       if (snap.excusedBreakItems.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const totalPaused = snap.excusedBreakItems.reduce(
+          (sum, x) => sum + x.summary.excusedSessions,
+          0
+        );
+        out += `• Children on Excused Break: ${snap.excusedBreakItems.length} | Total Paused Sessions: ${totalPaused}\n\n`;
       } else {
         snap.excusedBreakItems.forEach((x, i) => {
           out += `${i + 1}. ${x.member.name} [${x.member.assignedChurch || ""}] — ${x.summary.excusedSessions} paused (${x.summary.attendedSessions}/${x.summary.effectiveTotalSessions})\n`;
@@ -3076,6 +3191,11 @@ const ReportExport: React.FC<ReportExportProps> = ({
         const div = divisions[ch];
         if (!div) return;
         out += `• ${ch}: ${div.totalMembers} members / ${div.totalEligibleTeachers} shepherds (~${div.membersPerTeacherAvg} each)\n`;
+        if (isDetailed && div.assignments.length > 0) {
+          div.assignments.forEach((asg, idx) => {
+            out += `   ${idx + 1}. ${asg.teacher.name} — ${asg.count} assigned\n`;
+          });
+        }
       });
       out += `\n`;
     }
@@ -3084,9 +3204,14 @@ const ReportExport: React.FC<ReportExportProps> = ({
       out += `*BIRTHDAYS (${snap.periodBirthdays.length})*\n`;
       if (snap.periodBirthdays.length === 0) {
         out += `_None_\n\n`;
+      } else if (!isDetailed) {
+        const stats = summarizeByChurchAndGender(snap.periodBirthdays);
+        out += `• Total Celebrants: ${snap.periodBirthdays.length}\n`;
+        out += `• By Church: ${stats.churchLine}\n\n`;
       } else {
         snap.periodBirthdays.forEach((m, i) => {
-          out += `${i + 1}. ${m.name} [${m.assignedChurch || ""}] — ${m.birthDate}\n`;
+          const contact = m.parentPhone || m.phone || "N/A";
+          out += `${i + 1}. ${m.name} [${m.assignedChurch || ""}] — ${m.birthDate} | Contact: ${contact}\n`;
         });
         out += `\n`;
       }
@@ -3094,7 +3219,26 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
     if (dynamicSelectedModules.has("data_health")) {
       out += `*DATA AUDIT*\n`;
-      out += `• Missing Contact: ${snap.missingContact.length} | Missing DOB: ${snap.missingDob.length} | Missing Gender: ${snap.missingGender.length}\n\n`;
+      out += `• Missing Contact: ${snap.missingContact.length} | Missing DOB: ${snap.missingDob.length} | Missing Gender: ${snap.missingGender.length}\n`;
+      if (isDetailed) {
+        const auditMap = new Map<string, { member: Member; missing: string[] }>();
+        snap.missingContact.forEach((m) => {
+          if (!auditMap.has(m.id)) auditMap.set(m.id, { member: m, missing: [] });
+          auditMap.get(m.id)!.missing.push("Contact");
+        });
+        snap.missingDob.forEach((m) => {
+          if (!auditMap.has(m.id)) auditMap.set(m.id, { member: m, missing: [] });
+          auditMap.get(m.id)!.missing.push("DOB");
+        });
+        snap.missingGender.forEach((m) => {
+          if (!auditMap.has(m.id)) auditMap.set(m.id, { member: m, missing: [] });
+          auditMap.get(m.id)!.missing.push("Gender");
+        });
+        Array.from(auditMap.values()).forEach((entry, i) => {
+          out += `${i + 1}. ${entry.member.name} [${entry.member.assignedChurch || ""}] — Missing: ${entry.missing.join(", ")}\n`;
+        });
+      }
+      out += `\n`;
     }
 
     return out.trim();
@@ -3135,7 +3279,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       },
       {
         id: "shepherds_present",
-        title: "Shepherds & Punctuality",
+        title: "Shepherds and Punctuality",
         desc: "Attending shepherds and punctual check-ins.",
         badge: `${snap.presentShepherds.length}`,
       },
@@ -3298,7 +3442,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                     : "text-slate-500 hover:text-slate-800"
                 }`}
               >
-                Summary
+                Summary (Figures)
               </button>
               <button
                 type="button"
@@ -3309,7 +3453,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                     : "text-slate-500 hover:text-slate-800"
                 }`}
               >
-                Detailed
+                Detailed (Names and Records)
               </button>
             </div>
           </div>

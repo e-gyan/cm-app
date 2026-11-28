@@ -102,3 +102,105 @@ export const getActiveWednesday = (refDate: Date = new Date()): string => {
   d.setDate(d.getDate() + diff);
   return formatLocalDate(d);
 };
+
+/**
+ * Extracts { month, day } (1-indexed month 1..12, day 1..31) from YYYY-MM-DD, DD/MM/YYYY, or ISO date string.
+ */
+export const extractBirthMonthDay = (
+  birthDateString?: string
+): { month: number; day: number; year?: number } | null => {
+  if (!birthDateString) return null;
+  const clean = birthDateString.trim().split("T")[0];
+  if (!clean) return null;
+
+  if (clean.includes("-")) {
+    const parts = clean.split("-");
+    if (parts.length < 3) return null;
+    const year = parseInt(parts[0], 10);
+    const month = parseInt(parts[1], 10);
+    const day = parseInt(parts[2], 10);
+    if (isNaN(month) || isNaN(day) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return { month, day, year: isNaN(year) ? undefined : year };
+  }
+
+  if (clean.includes("/")) {
+    const parts = clean.split("/");
+    if (parts.length < 2) return null;
+    const day = parseInt(parts[0], 10);
+    const month = parseInt(parts[1], 10);
+    const year = parts.length >= 3 ? parseInt(parts[2], 10) : undefined;
+    if (isNaN(month) || isNaN(day) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return { month, day, year: year && !isNaN(year) ? year : undefined };
+  }
+
+  return null;
+};
+
+/**
+ * Returns true if the given birthDate falls within the current Sunday-to-Saturday week
+ * OR within the upcoming 7 days from refDate (handling year-end boundaries cleanly).
+ */
+export const isBirthdayThisWeek = (
+  birthDateString?: string,
+  refDate: Date = new Date()
+): boolean => {
+  const md = extractBirthMonthDay(birthDateString);
+  if (!md) return false;
+
+  const today = new Date(refDate);
+  today.setHours(0, 0, 0, 0);
+
+  // Current calendar week (Sunday 00:00:00 to Saturday 23:59:59.999)
+  const startOfWeek = new Date(today);
+  startOfWeek.setDate(today.getDate() - today.getDay());
+  startOfWeek.setHours(0, 0, 0, 0);
+
+  const endOfWeek = new Date(startOfWeek);
+  endOfWeek.setDate(startOfWeek.getDate() + 6);
+  endOfWeek.setHours(23, 59, 59, 999);
+
+  // Upcoming 7-day rolling window (Today 00:00:00 to Today + 7 days 23:59:59.999)
+  const rollingEnd = new Date(today);
+  rollingEnd.setDate(today.getDate() + 7);
+  rollingEnd.setHours(23, 59, 59, 999);
+
+  const currentYear = today.getFullYear();
+  for (const yr of [currentYear - 1, currentYear, currentYear + 1]) {
+    const candidate = new Date(yr, md.month - 1, md.day, 12, 0, 0);
+    if (
+      (candidate >= startOfWeek && candidate <= endOfWeek) ||
+      (candidate >= today && candidate <= rollingEnd)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
+/**
+ * Returns true if a member's birthday (month/day) falls within [startStr, endStr] (YYYY-MM-DD).
+ */
+export const isBirthdayInDateRange = (
+  birthDateString: string | undefined,
+  startStr: string,
+  endStr: string
+): boolean => {
+  const md = extractBirthMonthDay(birthDateString);
+  if (!md || !startStr || !endStr) return false;
+
+  const start = parseLocalDate(startStr);
+  start.setHours(0, 0, 0, 0);
+  const end = parseLocalDate(endStr);
+  end.setHours(23, 59, 59, 999);
+
+  const startYear = start.getFullYear();
+  const endYear = end.getFullYear();
+  for (let yr = startYear - 1; yr <= endYear + 1; yr++) {
+    const candidate = new Date(yr, md.month - 1, md.day, 12, 0, 0);
+    if (candidate >= start && candidate <= end) {
+      return true;
+    }
+  }
+  return false;
+};

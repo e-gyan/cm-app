@@ -123,7 +123,7 @@ export const APP_FEATURES_REGISTRY: FeatureDef[] = [
     iconName: "Settings",
     subfeatures: [
       { id: "GENERAL", name: "General", description: "Configure feature toggles and defaults." },
-      { id: "COMPONENTS", name: "Components & Attendance", description: "Set FNF rules, attendance days, and alerts." },
+      { id: "COMPONENTS", name: "Components and Attendance", description: "Set FNF rules, attendance days, and alerts." },
       { id: "ALLOCATIONS", name: "Shepherd Allocations", description: "Assign children to shepherds." },
       { id: "CHURCHES", name: "Churches", description: "Manage church categories." },
       { id: "ORGANIZATION", name: "Organization", description: "Manage zones and branches." },

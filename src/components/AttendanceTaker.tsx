@@ -56,6 +56,7 @@ import {
   getNextSunday,
   getActiveSunday,
   getActiveWednesday,
+  isBirthdayThisWeek,
 } from "../lib/dateUtils";
 
 interface AttendanceTakerProps {
@@ -890,8 +891,8 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       setIsSubmittingVisitor(false);
       setSuccessMsg(
         newMembers.length > 1
-          ? `${newMembers.length} First Timers / FNFs added & saved`
-          : "First Timer / FNF added & saved"
+          ? `${newMembers.length} First Timers / FNFs added and saved`
+          : "First Timer / FNF added and saved"
       );
       setTimeout(() => setSuccessMsg(""), 2500);
 
@@ -967,17 +968,19 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
     };
   };
 
-  // Detect if a pasted line is a Church Heading, Role Heading, or Metadata/Divider line
+  // Detect if a pasted line is a Church Heading, Role Heading, Combined Heading, or Metadata/Divider line
   const classifySmartPasteHeading = (
     rawLine: string
   ):
-    | { kind: "CHURCH"; church: Church }
-    | { kind: "ROLE"; role: MemberType }
+    | { kind: "HEADING"; church?: Church; role?: MemberType }
     | { kind: "IGNORE" }
     | null => {
     const stripped = rawLine
+      .replace(/^\s*(?:\d+[\.\)\-:]|[\u2022\-\*])\s*/, "")
       .replace(/[\*\_~`=#\-]+/g, " ")
       .replace(/\(\s*\d+\s*\)/g, " ")
+      .replace(/\[\s*\d+\s*\]/g, " ")
+      .replace(/(?:\s+-\s+|\s*:\s*)\d+\s*$/, "")
       .replace(/:\s*$/, "")
       .replace(/\s+/g, " ")
       .trim()
@@ -985,50 +988,143 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
 
     if (!stripped) return { kind: "IGNORE" };
 
-    // Ignore dividers, totals, and report metadata lines
+    // Ignore dividers, totals, multi-church banners, service headers, and report metadata lines
     if (
       /^[-=_*•\s]+$/.test(rawLine) ||
       /^TOTAL\s+(?:PRESENT|ATTENDANCE|BRANCH)/i.test(stripped) ||
       /^CONSOLIDATED\s+ATTENDANCE/i.test(stripped) ||
       /^CHILDREN\s*:\s*\d+/i.test(stripped) ||
       /^\(?(?:I|K|LJ|UJ)\s*:\s*\d+/i.test(stripped) ||
-      /^(?:NONE|_NONE_)$/i.test(stripped) ||
-      /^(?:MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY)\s*,/i.test(stripped) ||
+      /^(?:NONE|_NONE_|NIL|N\/A)$/i.test(stripped) ||
+      /^(?:MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY)\b/i.test(stripped) ||
+      /^(?:JOY|ENLARGEMENT|SPECIAL|CELL|LC\s+LIVE)\s+SERVICE$/i.test(stripped) ||
+      /^I\s*,?\s*K\s*,?\s*(?:UJ|LJ)\s+(?:AND|&)\s+(?:LJ|UJ)\b/i.test(stripped) ||
       /^DATE\s*:/i.test(stripped)
     ) {
       return { kind: "IGNORE" };
     }
 
-    // 1. Church Headings: e.g., "I Church", "I Church Attendance", "K Church Attendance Report", "LJ", "UJ Church"
-    const churchMatch = stripped.match(
-      /^(?:(I|K|LJ|UJ|INFANT|KINDERGARTEN|LOWER\s+JUNIOR|UPPER\s+JUNIOR)(?:\s+CHURCH)?(?:\s+ATTENDANCE)?(?:\s+REPORT)?|(?:CHURCH\s*:\s*)(I|K|LJ|UJ))$/i
-    );
-    if (churchMatch) {
-      const token = (churchMatch[1] || churchMatch[2] || "").toUpperCase();
-      let resolvedChurch: Church = "UJ";
-      if (token === "I" || token.startsWith("INFANT")) resolvedChurch = "I";
-      else if (token === "K" || token.startsWith("KINDER")) resolvedChurch = "K";
-      else if (token === "LJ" || token.startsWith("LOWER")) resolvedChurch = "LJ";
-      else if (token === "UJ" || token.startsWith("UPPER")) resolvedChurch = "UJ";
-      return { kind: "CHURCH", church: resolvedChurch };
+    const resolveChurchToken = (token: string): Church | undefined => {
+      const t = token.trim().toUpperCase();
+      if (t === "I" || t.startsWith("INFANT")) return "I";
+      if (t === "K" || t.startsWith("KINDER")) return "K";
+      if (t === "LJ" || t.startsWith("LOWER")) return "LJ";
+      if (t === "UJ" || t.startsWith("UPPER")) return "UJ";
+      return undefined;
+    };
+
+    const resolveRoleToken = (token: string): MemberType | undefined => {
+      const t = token.trim().toUpperCase();
+      if (/^(?:MEMBERS?|REGULAR\s+MEMBERS?|CHILDREN)$/i.test(t)) {
+        return MemberType.MEMBER;
+      }
+      if (/^(?:FNFS?|F\s*&\s*F|F\s+AND\s+F|FRIENDS?\s+(?:AND|&)\s+FAMILY)$/i.test(t)) {
+        return MemberType.FNF;
+      }
+      if (/^(?:FIRST\s*TIMERS?(?:\s+DETAILS)?|FIRST\s*TIME\s*VISITORS?|NEW\s*TIMERS?|VISITORS?)$/i.test(t)) {
+        return MemberType.VISITOR;
+      }
+      if (/^(?:TEACHERS?|SHEPHERDS?|STAFF|VOLUNTEERS?|HELPERS?)$/i.test(t)) {
+        return MemberType.TEACHER;
+      }
+      return undefined;
+    };
+
+    // 1. Pure Role / Category Headings: Members, Fnfs, First timers, Teachers / Shepherds
+    const pureRole = resolveRoleToken(stripped.replace(/\s+(?:LIST|ATTENDANCE|REPORT|SECTION)$/i, "").trim());
+    if (pureRole) {
+      return { kind: "HEADING", role: pureRole };
     }
 
-    // 2. Role / Category Headings: Members, Fnfs, First timers, Teachers / Shepherds
-    if (/^(?:MEMBERS?|REGULAR\s+MEMBERS?|CHILDREN)$/i.test(stripped)) {
-      return { kind: "ROLE", role: MemberType.MEMBER };
-    }
-    if (/^(?:FNFS?|F\s*&\s*F|F\s+AND\s+F|FRIENDS?\s+(?:AND|&)\s+FAMILY)$/i.test(stripped)) {
-      return { kind: "ROLE", role: MemberType.FNF };
-    }
-    if (/^(?:FIRST\s*TIMERS?|FIRST\s*TIME\s*VISITORS?|NEW\s*TIMERS?|VISITORS?|FIRST\s*TIMERS?\s+DETAILS)$/i.test(stripped)) {
-      return { kind: "ROLE", role: MemberType.VISITOR };
-    }
-    if (/^(?:TEACHERS?|SHEPHERDS?|STAFF|VOLUNTEERS?|HELPERS?)$/i.test(stripped)) {
-      return { kind: "ROLE", role: MemberType.TEACHER };
+    // 2. Church Headings (with optional trailing Role/Category, e.g. "K Church", "K Church Attendance", "UJ First Timers")
+    const churchHeadingMatch = stripped.match(
+      /^(?:(?:CHURCH\s*:\s*)?(I|K|LJ|UJ|INFANTS?|KINDERGARTEN|LOWER\s+JUNIOR|UPPER\s+JUNIOR)(?:\s+CHURCH)?(?:\s+ATTENDANCE)?(?:\s+REPORT|\s+LIST)?(?:\s+(MEMBERS?|REGULAR\s+MEMBERS?|CHILDREN|FNFS?|F\s*(?:&|AND)\s*F|FIRST\s*TIMERS?(?:\s+DETAILS)?|VISITORS?|TEACHERS?|SHEPHERDS?|STAFF))?)$/i
+    );
+    if (churchHeadingMatch) {
+      const resolvedChurch = resolveChurchToken(churchHeadingMatch[1] || "");
+      const optionalRole = churchHeadingMatch[2] ? resolveRoleToken(churchHeadingMatch[2]) : undefined;
+      if (resolvedChurch) {
+        return { kind: "HEADING", church: resolvedChurch, role: optionalRole };
+      }
     }
 
     return null;
   };
+
+  // Live preview of detected churches, categories, and name counts while typing in Smart Paste
+  const smartPasteLivePreview = useMemo(() => {
+    const rawLines = smartPasteRawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    const defaultChurch: Church =
+      fnfTargetChurch && availableChurches.includes(fnfTargetChurch)
+        ? fnfTargetChurch
+        : effectiveChurch && availableChurches.includes(effectiveChurch as Church)
+        ? (effectiveChurch as Church)
+        : "UJ";
+
+    let activeCh: Church = defaultChurch;
+    let activeRole: MemberType =
+      attendanceMode === "STAFF" ? MemberType.TEACHER : MemberType.MEMBER;
+
+    const churchesFound = new Set<Church>();
+    const countsByRole: Record<string, number> = {
+      [MemberType.MEMBER]: 0,
+      [MemberType.FNF]: 0,
+      [MemberType.VISITOR]: 0,
+      [MemberType.TEACHER]: 0,
+    };
+    let totalNames = 0;
+    let headingsSkipped = 0;
+
+    rawLines.forEach((line) => {
+      const heading = classifySmartPasteHeading(line);
+      if (heading) {
+        headingsSkipped++;
+        if (heading.kind === "HEADING") {
+          if (heading.church) {
+            activeCh = heading.church;
+            churchesFound.add(heading.church);
+          }
+          if (heading.role) {
+            activeRole = heading.role;
+          }
+        }
+        return;
+      }
+
+      const extracted = parseSmartPasteLine(line);
+      if (!extracted.name) return;
+
+      const innerHeading = classifySmartPasteHeading(extracted.name);
+      if (innerHeading) {
+        headingsSkipped++;
+        if (innerHeading.kind === "HEADING") {
+          if (innerHeading.church) {
+            activeCh = innerHeading.church;
+            churchesFound.add(innerHeading.church);
+          }
+          if (innerHeading.role) {
+            activeRole = innerHeading.role;
+          }
+        }
+        return;
+      }
+
+      churchesFound.add(activeCh);
+      countsByRole[activeRole] = (countsByRole[activeRole] || 0) + 1;
+      totalNames++;
+    });
+
+    return {
+      totalNames,
+      headingsSkipped,
+      churches: Array.from(churchesFound),
+      countsByRole,
+    };
+  }, [smartPasteRawText, fnfTargetChurch, effectiveChurch, availableChurches, attendanceMode]);
 
   const handleAnalyzeSmartPaste = () => {
     const rawLines = smartPasteRawText
@@ -1047,7 +1143,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         ? (currentUser.assignedChurch as Church)
         : "UJ";
 
-    // Full branch roster (including both children and teachers/shepherds across all churches in scope)
+    // Full branch roster (active/inconsistent/not-active members and shepherds in branch scope)
     const allBranchRoster = (data.members || []).filter(
       (m) =>
         matchesScope(m, activeBranchId, data.settings?.organization) &&
@@ -1079,11 +1175,14 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
     rawLines.forEach((line, idx) => {
       const heading = classifySmartPasteHeading(line);
       if (heading) {
-        if (heading.kind === "CHURCH") {
-          currentDetectedChurch = heading.church;
-          setFnfTargetChurch(heading.church);
-        } else if (heading.kind === "ROLE") {
-          currentDetectedRole = heading.role;
+        if (heading.kind === "HEADING") {
+          if (heading.church) {
+            currentDetectedChurch = heading.church;
+            setFnfTargetChurch(heading.church);
+          }
+          if (heading.role) {
+            currentDetectedRole = heading.role;
+          }
         }
         return;
       }
@@ -1094,11 +1193,14 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       // Double check if extracted name itself is a heading after stripping numbering
       const innerHeading = classifySmartPasteHeading(extracted.name);
       if (innerHeading) {
-        if (innerHeading.kind === "CHURCH") {
-          currentDetectedChurch = innerHeading.church;
-          setFnfTargetChurch(innerHeading.church);
-        } else if (innerHeading.kind === "ROLE") {
-          currentDetectedRole = innerHeading.role;
+        if (innerHeading.kind === "HEADING") {
+          if (innerHeading.church) {
+            currentDetectedChurch = innerHeading.church;
+            setFnfTargetChurch(innerHeading.church);
+          }
+          if (innerHeading.role) {
+            currentDetectedRole = innerHeading.role;
+          }
         }
         return;
       }
@@ -1108,14 +1210,22 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       const qTokens = qNorm.split(" ").filter((t) => t.length >= 2);
 
       const isExpectingTeacher = currentDetectedRole === MemberType.TEACHER;
-      const candidatePool = allBranchRoster.filter((m) =>
-        isExpectingTeacher ? isStaffOrTeacher(m) : !isStaffOrTeacher(m)
-      );
+      // Strictly scope suggestions and matching to the detected church (never suggest names outside that church)
+      const candidatePool = allBranchRoster.filter((m) => {
+        const roleMatch = isExpectingTeacher ? isStaffOrTeacher(m) : !isStaffOrTeacher(m);
+        if (!roleMatch) return false;
+        if (isExpectingTeacher) {
+          return (
+            m.assignedChurch === currentDetectedChurch ||
+            m.assignedChurch === "All" ||
+            m.assignedChurch === "CM"
+          );
+        }
+        return m.assignedChurch === currentDetectedChurch;
+      });
 
-      // 1. Exact full name match (prioritizing currentDetectedChurch)
-      const exactAll = candidatePool.filter((m) => norm(m.name) === qNorm);
-      const exactInChurch = exactAll.filter((m) => m.assignedChurch === currentDetectedChurch);
-      const exactMatches = exactInChurch.length > 0 ? exactInChurch : exactAll;
+      // 1. Exact full name match within the detected church
+      const exactMatches = candidatePool.filter((m) => norm(m.name) === qNorm);
 
       if (exactMatches.length === 1) {
         const matched = exactMatches[0];
@@ -1124,9 +1234,9 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         seenMemberIdsInPaste.add(matched.id);
         parsedItems.push({
           id: `paste-${idx}-${Date.now()}`,
-          rawLine: line,
+          rawLine: extracted.name,
           status: isAlreadyMarked ? "ALREADY_MARKED" : "EXACT",
-          detectedChurch: (matched.assignedChurch as Church) || currentDetectedChurch,
+          detectedChurch: currentDetectedChurch,
           detectedRole: currentDetectedRole,
           selectedMemberId: matched.id,
           candidates: exactMatches,
@@ -1141,7 +1251,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       if (exactMatches.length > 1) {
         parsedItems.push({
           id: `paste-${idx}-${Date.now()}`,
-          rawLine: line,
+          rawLine: extracted.name,
           status: "CONFUSION",
           detectedChurch: currentDetectedChurch,
           detectedRole: currentDetectedRole,
@@ -1155,15 +1265,19 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         return;
       }
 
-      // 2. Token / partial match
+      // 2. Token / partial match strictly within the detected church
       const scoredCandidates: { member: Member; score: number }[] = [];
       for (const m of candidatePool) {
         const mNorm = norm(m.name);
         const mTokens = mNorm.split(" ").filter(Boolean);
-        const churchBonus = m.assignedChurch === currentDetectedChurch ? 0.35 : 0;
+        const roleBonus =
+          (currentDetectedRole === MemberType.FNF && isFnfMember(m, data.settings)) ||
+          (currentDetectedRole === MemberType.MEMBER && m.type === MemberType.MEMBER)
+            ? 0.25
+            : 0;
 
         if (mNorm.includes(qNorm) || qNorm.includes(mNorm)) {
-          scoredCandidates.push({ member: m, score: 3 + churchBonus });
+          scoredCandidates.push({ member: m, score: 3 + roleBonus });
           continue;
         }
         let matchedTokens = 0;
@@ -1175,7 +1289,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         if (matchedTokens > 0) {
           const baseScore = matchedTokens / Math.max(qTokens.length, 1);
           if (baseScore >= 0.5 || matchedTokens >= 2) {
-            scoredCandidates.push({ member: m, score: baseScore + churchBonus });
+            scoredCandidates.push({ member: m, score: baseScore + roleBonus });
           }
         }
       }
@@ -1183,7 +1297,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       scoredCandidates.sort((a, b) => b.score - a.score);
       const candidates = scoredCandidates.slice(0, 5).map((c) => c.member);
 
-      // Single unambiguous high-confidence token match
+      // Single unambiguous high-confidence token match in that church
       if (
         scoredCandidates.length === 1 &&
         scoredCandidates[0].score >= 1 &&
@@ -1196,9 +1310,9 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         seenMemberIdsInPaste.add(matched.id);
         parsedItems.push({
           id: `paste-${idx}-${Date.now()}`,
-          rawLine: line,
+          rawLine: extracted.name,
           status: isAlreadyMarked ? "ALREADY_MARKED" : "EXACT",
-          detectedChurch: (matched.assignedChurch as Church) || currentDetectedChurch,
+          detectedChurch: currentDetectedChurch,
           detectedRole: currentDetectedRole,
           selectedMemberId: matched.id,
           candidates,
@@ -1213,7 +1327,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       if (candidates.length > 0 && currentDetectedRole !== MemberType.VISITOR) {
         parsedItems.push({
           id: `paste-${idx}-${Date.now()}`,
-          rawLine: line,
+          rawLine: extracted.name,
           status: "CONFUSION",
           detectedChurch: currentDetectedChurch,
           detectedRole: currentDetectedRole,
@@ -1229,7 +1343,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
 
       parsedItems.push({
         id: `paste-${idx}-${Date.now()}`,
-        rawLine: line,
+        rawLine: extracted.name,
         status: "FIRST_TIMER",
         detectedChurch: currentDetectedChurch,
         detectedRole:
@@ -1669,8 +1783,8 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         )}
 
         {/* Row 1: Main Controls */}
-        <div className="bg-white rounded-3xl p-3 md:p-4 shadow-sm border border-slate-100 flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
-          <div className="flex justify-between items-center gap-2">
+        <div className="bg-white rounded-3xl p-2.5 sm:p-3 md:p-4 shadow-sm border border-slate-100 flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5">
+          <div className="flex flex-wrap justify-between items-center gap-2">
             {/* Members vs Shepherds Mode Toggle (Accessible on all screen sizes) */}
             <div className="flex bg-slate-100 p-1 rounded-2xl shrink-0 border border-slate-200/60 shadow-2xs">
               <button
@@ -1679,7 +1793,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                   setAttendanceMode("MEMBERS");
                   setFilterType("All");
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${attendanceMode === "MEMBERS" ? "bg-white shadow-xs text-indigo-700" : "text-slate-500 hover:text-slate-700"}`}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${attendanceMode === "MEMBERS" ? "bg-white shadow-xs text-indigo-700" : "text-slate-500 hover:text-slate-700"}`}
               >
                 <Users size={13} className={attendanceMode === "MEMBERS" ? "text-indigo-600" : "text-slate-400"} />
                 <span>Members</span>
@@ -1690,15 +1804,15 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                   setAttendanceMode("STAFF");
                   setFilterType("All");
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${attendanceMode === "STAFF" ? "bg-purple-600 text-white shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${attendanceMode === "STAFF" ? "bg-purple-600 text-white shadow-xs" : "text-slate-500 hover:text-slate-700"}`}
               >
                 <UserCheck size={13} className={attendanceMode === "STAFF" ? "text-white" : "text-slate-400"} />
                 <span>Shepherds</span>
               </button>
             </div>
 
-            {/* Quick Action Buttons on mobile (visible on small screens) */}
-            <div className="flex lg:hidden items-center gap-1.5">
+            {/* Quick Action Buttons on mobile (resized cleanly to fit all mobile screens) */}
+            <div className="flex lg:hidden flex-wrap items-center justify-end gap-1.5 ml-auto">
               {enablePunctuality && (
                 <button
                   type="button"
@@ -1706,7 +1820,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                   className="p-2 text-amber-600 bg-amber-50 rounded-xl hover:bg-amber-100 transition-colors border border-amber-200 shrink-0"
                   title="Leaderboard"
                 >
-                  <Trophy size={16} />
+                  <Trophy size={15} />
                 </button>
               )}
 
@@ -1718,18 +1832,20 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                       setSmartPasteStep("INPUT");
                       setIsSmartPasteOpen(true);
                     }}
-                    className="p-2 text-purple-600 bg-purple-50 rounded-xl hover:bg-purple-100 transition-colors border border-purple-200 shrink-0"
+                    className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-purple-700 bg-purple-50 rounded-xl hover:bg-purple-100 transition-colors border border-purple-200 shrink-0"
                     title="Paste Attendance List"
                   >
-                    <ClipboardPaste size={16} />
+                    <ClipboardPaste size={14} />
+                    <span>Paste</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsAddingFNF(!isAddingFNF)}
-                    className="p-2 text-indigo-600 bg-indigo-50 rounded-xl hover:bg-indigo-100 transition-colors border border-indigo-200 shrink-0"
-                    title="Add First Timer / FNF"
+                    className="flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 bg-indigo-50 rounded-xl hover:bg-indigo-100 transition-colors border border-indigo-200 shrink-0"
+                    title="Add First Timer or FNF"
                   >
-                    <UserPlus size={16} />
+                    <UserPlus size={14} />
+                    <span>+ New</span>
                   </button>
                 </>
               )}
@@ -1737,15 +1853,15 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className={`flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white rounded-xl transition-all active:scale-95 shrink-0 ${successMsg && !successMsg.includes("Error")
+                className={`flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white rounded-xl transition-all active:scale-95 shrink-0 ${successMsg && !successMsg.includes("Error")
                   ? "bg-emerald-600 shadow-md shadow-emerald-200"
                   : "bg-indigo-600 hover:bg-indigo-700 shadow-md shadow-indigo-200 disabled:opacity-70"
                   }`}
               >
                 {successMsg && !successMsg.includes("Error") ? (
-                  <Check size={14} />
+                  <Check size={13} />
                 ) : (
-                  <Save size={14} />
+                  <Save size={13} />
                 )}
                 <span>{isSaving ? "Saving..." : successMsg && !successMsg.includes("Error") ? "Saved!" : "Save"}</span>
                 <span className="bg-white/20 px-1 py-0.5 rounded text-[10px] font-mono">
@@ -2017,8 +2133,8 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       )}
 
       {isAddingFNF && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-6 animate-in zoom-in-95 relative border border-slate-100">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl shadow-2xl p-4 sm:p-6 animate-in zoom-in-95 relative border border-slate-100">
             <button
               onClick={() => setIsAddingFNF(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 transition-colors p-1 rounded-full hover:bg-slate-100"
@@ -2032,7 +2148,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               Add First Timer / FNF
             </h3>
             <p className="text-xs text-slate-500 mb-4">
-              Register First Timers (with Gender, Parent Contact Number &amp; Location for reporting) and mark them present for {formatDateDDMMYYYY(selectedDate)}.
+              Register First Timers (with Gender, Parent Contact Number and Location for reporting) and mark them present for {formatDateDDMMYYYY(selectedDate)}.
             </p>
 
             <div className="space-y-3 mb-4">
@@ -2249,11 +2365,11 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                 className="flex-1 py-2.5 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-sm font-bold transition-colors shadow-lg shadow-indigo-100 flex items-center justify-center gap-1.5"
               >
                 {isSubmittingVisitor ? (
-                  "Adding & Marking..."
+                  "Adding and Marking..."
                 ) : validFirstTimerEntries.length > 1 ? (
-                  `Add & Mark ${validFirstTimerEntries.length} Present`
+                  `Add and Mark ${validFirstTimerEntries.length} Present`
                 ) : (
-                  "Add & Mark Present"
+                  "Add and Mark Present"
                 )}
               </button>
             </div>
@@ -2261,41 +2377,41 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         </div>
       )}
 
-      {/* SMART PASTE ATTENDANCE POP MODAL (For App Heads & Users) */}
+      {/* SMART PASTE ATTENDANCE POP MODAL (For App Heads and Users) */}
       {isSmartPasteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-100">
+        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white w-full max-w-2xl h-[92dvh] sm:h-auto sm:max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-100">
             {/* Header */}
-            <div className="px-6 py-4 bg-gradient-to-r from-purple-600 to-indigo-600 text-white flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-white/15 rounded-xl">
-                  <ClipboardPaste size={20} />
+            <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-gradient-to-r from-purple-600 to-indigo-600 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="p-2 bg-white/15 rounded-xl shrink-0">
+                  <ClipboardPaste size={18} />
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-base leading-tight">
-                    Smart Paste Attendance Recorder
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-sm sm:text-base leading-tight truncate">
+                    Smart Paste Attendance
                   </h3>
-                  <p className="text-[11px] text-purple-100 font-medium">
-                    Paste a list of children for {formatDateDDMMYYYY(selectedDate)} ({currentService}) • Auto-match &amp; resolve confusions
+                  <p className="text-[11px] text-purple-100 font-medium truncate">
+                    {formatDateDDMMYYYY(selectedDate)} ({currentService}) • Headings set church and category automatically
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setIsSmartPasteOpen(false)}
-                className="p-1.5 text-white/80 hover:text-white hover:bg-white/10 rounded-full transition-colors"
+                className="p-1.5 text-white/80 hover:text-white hover:bg-white/10 rounded-full transition-colors shrink-0"
               >
                 <X size={18} />
               </button>
             </div>
 
             {/* Body */}
-            <div className="p-5 overflow-y-auto flex-1 space-y-4">
+            <div className="p-3.5 sm:p-5 overflow-y-auto flex-1 space-y-3.5">
               {smartPasteStep === "INPUT" ? (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/70">
+                  <div className="grid grid-cols-2 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/70">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                        Target Church (for New First Timers)
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1 truncate">
+                        Default Church
                       </label>
                       <select
                         value={fnfTargetChurch}
@@ -2310,7 +2426,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                      <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1 truncate">
                         Service Session
                       </label>
                       <select
@@ -2326,53 +2442,122 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Paste Structured Attendance List
-                    </label>
-                    <p className="text-[11px] text-slate-500 mb-2">
-                      Recognizes church headings (<strong>I</strong>, <strong>K</strong>, <strong>LJ</strong>, <strong>UJ Church Attendance</strong>) and section headings (<strong>Members</strong>, <strong>FNFs</strong>, <strong>First Timers</strong>, <strong>Teachers</strong>). Already marked names are ignored automatically.
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700">
+                        Paste Structured Attendance List
+                      </label>
+                      {/* Fun 1-Tap Quick Heading Tags */}
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[
+                          { label: `+ ${fnfTargetChurch} Church`, text: `${fnfTargetChurch} Church Attendance\n` },
+                          { label: "+ Members", text: "Members\n" },
+                          { label: "+ FNFs", text: "Fnfs\n" },
+                          { label: "+ First Timers", text: "First timers\n" },
+                          { label: "+ Teachers", text: "Teachers\n" },
+                        ].map((tag) => (
+                          <button
+                            key={tag.label}
+                            type="button"
+                            onClick={() =>
+                              setSmartPasteRawText((prev) =>
+                                prev ? `${prev.replace(/\s*$/, "\n\n")}${tag.text}` : tag.text
+                              )
+                            }
+                            className="px-2 py-0.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[10px] font-bold transition-colors"
+                          >
+                            {tag.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-slate-500 mb-2 leading-relaxed">
+                      Headings like <strong>I, K, LJ, UJ Church Attendance</strong> and <strong>Members, FNFs, First Timers, Teachers</strong> set the church and category automatically and are excluded from confirmation.
                     </p>
+
                     <textarea
-                      rows={9}
+                      rows={8}
                       value={smartPasteRawText}
                       onChange={(e) => setSmartPasteRawText(e.target.value)}
                       placeholder={"K Church Attendance\nMembers\n1. Beatrice Yeboah Adomako\n\nFnfs\n1. Jedidiah Oti-Boateng\n\nFirst timers\n1. Kwame Boateng (Male | 0244112233 | Adenta)\n\nTeachers\n1. Grace Owusu"}
-                      className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-purple-500 focus:outline-none text-xs font-medium text-slate-800 resize-none"
+                      className="w-full p-3 bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-purple-500 focus:outline-none text-xs font-medium text-slate-800 resize-none"
                       autoFocus
                     />
+
+                    {/* Live Structure Detector Bar */}
+                    {smartPasteRawText.trim().length > 0 && (
+                      <div className="mt-2 p-2.5 bg-purple-50/70 border border-purple-100 rounded-xl flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-extrabold text-purple-800 flex items-center gap-1 mr-1">
+                          <Sparkles size={12} className="text-purple-600" />
+                          {smartPasteLivePreview.totalNames} {smartPasteLivePreview.totalNames === 1 ? "Name" : "Names"} Detected
+                        </span>
+                        {smartPasteLivePreview.churches.map((ch) => (
+                          <span
+                            key={ch}
+                            className="px-2 py-0.5 rounded-full bg-indigo-600 text-white font-bold text-[10px]"
+                          >
+                            {ch} Church
+                          </span>
+                        ))}
+                        {smartPasteLivePreview.countsByRole[MemberType.MEMBER] > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-purple-200 text-slate-700 font-bold text-[10px]">
+                            Members: {smartPasteLivePreview.countsByRole[MemberType.MEMBER]}
+                          </span>
+                        )}
+                        {smartPasteLivePreview.countsByRole[MemberType.FNF] > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-purple-200 text-slate-700 font-bold text-[10px]">
+                            FNFs: {smartPasteLivePreview.countsByRole[MemberType.FNF]}
+                          </span>
+                        )}
+                        {smartPasteLivePreview.countsByRole[MemberType.VISITOR] > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-purple-200 text-slate-700 font-bold text-[10px]">
+                            First Timers: {smartPasteLivePreview.countsByRole[MemberType.VISITOR]}
+                          </span>
+                        )}
+                        {smartPasteLivePreview.countsByRole[MemberType.TEACHER] > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-purple-200 text-slate-700 font-bold text-[10px]">
+                            Teachers: {smartPasteLivePreview.countsByRole[MemberType.TEACHER]}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </>
               ) : (
                 <>
                   {/* Summary Pills */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/80 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2.5 sm:p-3 rounded-2xl border border-slate-200/80 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">
                         {smartPasteItems.filter((i) => i.status === "EXACT").length} Matched
                       </span>
-                      <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold">
-                        {smartPasteItems.filter((i) => i.status === "CONFUSION").length} Resolve
-                      </span>
-                      <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 font-bold">
-                        {smartPasteItems.filter((i) => i.status === "FIRST_TIMER").length} New Record
-                      </span>
+                      {smartPasteItems.some((i) => i.status === "CONFUSION") && (
+                        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold text-[11px]">
+                          {smartPasteItems.filter((i) => i.status === "CONFUSION").length} Tap to Confirm
+                        </span>
+                      )}
+                      {smartPasteItems.some((i) => i.status === "FIRST_TIMER") && (
+                        <span className="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 font-bold text-[11px]">
+                          {smartPasteItems.filter((i) => i.status === "FIRST_TIMER").length} New Record
+                        </span>
+                      )}
                       {smartPasteItems.some((i) => i.status === "ALREADY_MARKED") && (
-                        <span className="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-bold">
-                          {smartPasteItems.filter((i) => i.status === "ALREADY_MARKED").length} Already Marked (Ignored)
+                        <span className="px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 font-bold text-[11px]">
+                          {smartPasteItems.filter((i) => i.status === "ALREADY_MARKED").length} Already Marked
                         </span>
                       )}
                     </div>
                     <button
                       type="button"
                       onClick={() => setSmartPasteStep("INPUT")}
-                      className="text-xs font-bold text-purple-600 hover:underline"
+                      className="text-xs font-bold text-purple-600 hover:underline shrink-0"
                     >
-                      &larr; Edit Text
+                      &larr; Edit List
                     </button>
                   </div>
 
                   {/* Items List */}
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     {smartPasteItems.map((item, idx) => {
                       const roleBadgeLabel =
                         item.detectedRole === MemberType.TEACHER
@@ -2383,258 +2568,287 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                           ? "First Timer"
                           : "Member";
 
+                      // Strictly scope roster dropdown options to the detected church of this item
+                      const isItemTeacher = item.detectedRole === MemberType.TEACHER;
+                      const churchScopedRoster = (data.members || [])
+                        .filter(
+                          (m) =>
+                            matchesScope(m, activeBranchId, data.settings?.organization) &&
+                            m.status !== MemberStatus.ARCHIVED &&
+                            m.status !== MemberStatus.TRANSFERRED &&
+                            (isItemTeacher ? isStaffOrTeacher(m) : !isStaffOrTeacher(m)) &&
+                            (isItemTeacher
+                              ? m.assignedChurch === item.detectedChurch ||
+                                m.assignedChurch === "All" ||
+                                m.assignedChurch === "CM"
+                              : m.assignedChurch === item.detectedChurch)
+                        )
+                        .sort((a, b) => a.name.localeCompare(b.name));
+
+                      const showSectionBanner =
+                        idx === 0 ||
+                        smartPasteItems[idx - 1].detectedChurch !== item.detectedChurch ||
+                        smartPasteItems[idx - 1].detectedRole !== item.detectedRole;
+
                       return (
-                        <div
-                          key={item.id}
-                          className={`p-3.5 rounded-2xl border transition-all ${
-                            item.status === "EXACT"
-                              ? "bg-emerald-50/40 border-emerald-200"
-                              : item.status === "CONFUSION"
-                              ? "bg-amber-50/60 border-amber-300"
-                              : item.status === "FIRST_TIMER"
-                              ? "bg-indigo-50/40 border-indigo-200"
-                              : item.status === "ALREADY_MARKED"
-                              ? "bg-slate-100/80 border-slate-200"
-                              : "bg-slate-50 border-slate-200 opacity-60"
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[10px] font-black px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
-                                #{idx + 1}
+                        <React.Fragment key={item.id}>
+                          {showSectionBanner && (
+                            <div className="pt-1 flex items-center gap-2">
+                              <span className="px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-[11px] font-extrabold shadow-2xs">
+                                {item.detectedChurch} Church • {roleBadgeLabel}s
                               </span>
-                              <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800">
-                                {item.detectedChurch} Church
-                              </span>
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700">
-                                {roleBadgeLabel}
-                              </span>
-                              <span className="text-xs font-bold text-slate-800">
-                                "{item.rawLine}"
-                              </span>
+                              <div className="h-px flex-1 bg-slate-200" />
+                            </div>
+                          )}
+
+                          <div
+                            className={`p-3 sm:p-3.5 rounded-2xl border transition-all ${
+                              item.status === "EXACT"
+                                ? "bg-emerald-50/40 border-emerald-200"
+                                : item.status === "CONFUSION"
+                                ? "bg-amber-50/60 border-amber-300"
+                                : item.status === "FIRST_TIMER"
+                                ? "bg-indigo-50/40 border-indigo-200"
+                                : item.status === "ALREADY_MARKED"
+                                ? "bg-slate-100/80 border-slate-200"
+                                : "bg-slate-50 border-slate-200 opacity-60"
+                            }`}
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+                              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 shrink-0">
+                                  #{idx + 1}
+                                </span>
+                                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 shrink-0">
+                                  {item.detectedChurch}
+                                </span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 shrink-0">
+                                  {roleBadgeLabel}
+                                </span>
+                                <span className="text-xs font-extrabold text-slate-800 break-words">
+                                  {item.firstTimerName}
+                                </span>
+                              </div>
+
+                              {item.status === "ALREADY_MARKED" ? (
+                                <span className="self-start sm:self-auto px-2.5 py-1 rounded-lg bg-slate-700 text-white text-[10px] font-extrabold shrink-0">
+                                  Already Marked Today
+                                </span>
+                              ) : (
+                                /* Mode Switcher */
+                                <div className="flex items-center gap-1 self-start sm:self-auto shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        status: item.candidates.length > 1 ? "CONFUSION" : "EXACT",
+                                        selectedMemberId:
+                                          item.selectedMemberId ||
+                                          item.candidates[0]?.id ||
+                                          churchScopedRoster[0]?.id,
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                                      item.status === "EXACT" || item.status === "CONFUSION"
+                                        ? "bg-emerald-600 text-white"
+                                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    Existing
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        status: "FIRST_TIMER",
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                                      item.status === "FIRST_TIMER"
+                                        ? "bg-indigo-600 text-white"
+                                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                  >
+                                    New Record
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        status: item.status === "SKIP" ? "EXACT" : "SKIP",
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                                      item.status === "SKIP"
+                                        ? "bg-rose-600 text-white"
+                                        : "bg-white border border-slate-200 text-slate-400 hover:text-rose-600"
+                                    }`}
+                                  >
+                                    Skip
+                                  </button>
+                                </div>
+                              )}
                             </div>
 
-                            {item.status === "ALREADY_MARKED" ? (
-                              <span className="px-2.5 py-1 rounded-lg bg-slate-700 text-white text-[10px] font-extrabold">
-                                Already Marked Today — Ignored
-                              </span>
-                            ) : (
-                              /* Mode Switcher */
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      status: item.candidates.length > 1 ? "CONFUSION" : "EXACT",
-                                      selectedMemberId:
-                                        item.selectedMemberId ||
-                                        item.candidates[0]?.id ||
-                                        membersToList[0]?.id,
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                                    item.status === "EXACT" || item.status === "CONFUSION"
-                                      ? "bg-emerald-600 text-white"
-                                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
-                                  }`}
-                                >
-                                  Existing
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      status: "FIRST_TIMER",
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                                    item.status === "FIRST_TIMER"
-                                      ? "bg-indigo-600 text-white"
-                                      : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"
-                                  }`}
-                                >
-                                  New Record
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      status: item.status === "SKIP" ? "EXACT" : "SKIP",
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                                    item.status === "SKIP"
-                                      ? "bg-rose-600 text-white"
-                                      : "bg-white border border-slate-200 text-slate-400 hover:text-rose-600"
-                                  }`}
-                                >
-                                  Skip
-                                </button>
+                            {item.status === "ALREADY_MARKED" && (
+                              <div className="text-[11px] font-semibold text-slate-500">
+                                Already marked present for <strong>{item.detectedChurch} Church</strong> today.
+                              </div>
+                            )}
+
+                            {/* EXACT OR CONFUSION RESOLUTION */}
+                            {(item.status === "EXACT" || item.status === "CONFUSION") && (
+                              <div className="space-y-2">
+                                {item.status === "CONFUSION" && (
+                                  <div className="text-[11px] font-bold text-amber-800 flex items-center gap-1.5">
+                                    <AlertCircle size={13} className="text-amber-600 shrink-0" />
+                                    <span>
+                                      Tap the right match from {item.detectedChurch} Church:
+                                    </span>
+                                  </div>
+                                )}
+
+                                {item.candidates.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {item.candidates.map((cand) => {
+                                      const isChosen = item.selectedMemberId === cand.id;
+                                      return (
+                                        <button
+                                          key={cand.id}
+                                          type="button"
+                                          onClick={() => {
+                                            const next = [...smartPasteItems];
+                                            next[idx] = {
+                                              ...item,
+                                              status: "EXACT",
+                                              selectedMemberId: cand.id,
+                                            };
+                                            setSmartPasteItems(next);
+                                          }}
+                                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                                            isChosen
+                                              ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                                              : "bg-white text-slate-700 border-slate-200 hover:border-emerald-400"
+                                          }`}
+                                        >
+                                          <Check size={12} className={isChosen ? "opacity-100" : "opacity-0"} />
+                                          <span className="truncate max-w-[180px] sm:max-w-none">{cand.name}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {/* Church-Scoped Roster Dropdown */}
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 pt-1">
+                                  <span className="text-[10px] font-bold text-slate-400 uppercase shrink-0">
+                                    {item.detectedChurch} Church Roster:
+                                  </span>
+                                  <select
+                                    value={item.selectedMemberId || ""}
+                                    onChange={(e) => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        status: "EXACT",
+                                        selectedMemberId: e.target.value,
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className="w-full min-w-0 p-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 truncate"
+                                  >
+                                    <option value="">-- Choose from {item.detectedChurch} Church ({churchScopedRoster.length}) --</option>
+                                    {churchScopedRoster.map((m) => (
+                                      <option key={m.id} value={m.id}>
+                                        {m.name} ({isVisitorMember(m, data.settings) ? "First Timer" : isFnfMember(m, data.settings) ? "FNF" : m.type})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* NEW FIRST TIMER INLINE REQUIREMENTS (Name, Gender, Parent Contact, Location) */}
+                            {item.status === "FIRST_TIMER" && (
+                              <div className="space-y-2 pt-1">
+                                <div className="text-[11px] font-bold text-indigo-700 flex items-center gap-1.5">
+                                  <Sparkles size={13} className="text-indigo-600 shrink-0" />
+                                  <span>
+                                    New {roleBadgeLabel} in {item.detectedChurch} Church — verify details:
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                  <input
+                                    type="text"
+                                    placeholder="Full Name *"
+                                    value={item.firstTimerName}
+                                    onChange={(e) => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        firstTimerName: e.target.value,
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className="sm:col-span-4 p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                                  />
+                                  <select
+                                    value={item.firstTimerGender}
+                                    onChange={(e) => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        firstTimerGender: e.target.value as "MALE" | "FEMALE",
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className="sm:col-span-2 p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                                  >
+                                    <option value="MALE">Male</option>
+                                    <option value="FEMALE">Female</option>
+                                  </select>
+                                  <input
+                                    type="tel"
+                                    placeholder="Parent Phone"
+                                    value={item.firstTimerPhone}
+                                    onChange={(e) => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        firstTimerPhone: e.target.value,
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className="sm:col-span-3 p-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="Location / Address"
+                                    value={item.firstTimerLocation}
+                                    onChange={(e) => {
+                                      const next = [...smartPasteItems];
+                                      next[idx] = {
+                                        ...item,
+                                        firstTimerLocation: e.target.value,
+                                      };
+                                      setSmartPasteItems(next);
+                                    }}
+                                    className="sm:col-span-3 p-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800"
+                                  />
+                                </div>
                               </div>
                             )}
                           </div>
-
-                          {item.status === "ALREADY_MARKED" && (
-                            <div className="text-[11px] font-semibold text-slate-500">
-                              Exists in today's attendance for <strong>{item.detectedChurch} Church</strong> and will not be duplicated.
-                            </div>
-                          )}
-
-                          {/* EXACT OR CONFUSION RESOLUTION */}
-                          {(item.status === "EXACT" || item.status === "CONFUSION") && (
-                            <div className="space-y-2">
-                              {item.status === "CONFUSION" && (
-                                <div className="text-[11px] font-bold text-amber-800 flex items-center gap-1.5">
-                                  <AlertCircle size={13} className="text-amber-600 shrink-0" />
-                                  <span>
-                                    Multiple or partial matches found — step in to confirm the right child:
-                                  </span>
-                                </div>
-                              )}
-
-                              {item.candidates.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {item.candidates.map((cand) => {
-                                    const isChosen = item.selectedMemberId === cand.id;
-                                    return (
-                                      <button
-                                        key={cand.id}
-                                        type="button"
-                                        onClick={() => {
-                                          const next = [...smartPasteItems];
-                                          next[idx] = {
-                                            ...item,
-                                            status: "EXACT",
-                                            selectedMemberId: cand.id,
-                                          };
-                                          setSmartPasteItems(next);
-                                        }}
-                                        className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
-                                          isChosen
-                                            ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                                            : "bg-white text-slate-700 border-slate-200 hover:border-emerald-400"
-                                        }`}
-                                      >
-                                        <Check size={12} className={isChosen ? "opacity-100" : "opacity-0"} />
-                                        <span>{cand.name}</span>
-                                        <span className={`text-[10px] px-1.5 py-0.2 rounded ${isChosen ? "bg-emerald-700 text-emerald-100" : "bg-slate-100 text-slate-500"}`}>
-                                          {cand.assignedChurch}
-                                        </span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-
-                              {/* Full Roster Dropdown Fallback */}
-                              <div className="flex items-center gap-2 pt-1">
-                                <span className="text-[10px] font-bold text-slate-400 uppercase shrink-0">
-                                  Selected Record:
-                                </span>
-                                <select
-                                  value={item.selectedMemberId || ""}
-                                  onChange={(e) => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      status: "EXACT",
-                                      selectedMemberId: e.target.value,
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className="flex-1 p-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                                >
-                                  <option value="">-- Choose from full roster --</option>
-                                  {membersToList.map((m) => (
-                                    <option key={m.id} value={m.id}>
-                                      {m.name} ({m.assignedChurch} • {isVisitorMember(m, data.settings) ? "First Timer" : isFnfMember(m, data.settings) ? "FNF" : m.type})
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* NEW FIRST TIMER INLINE REQUIREMENTS (Name, Gender, Parent Contact, Location) */}
-                          {item.status === "FIRST_TIMER" && (
-                            <div className="space-y-2 pt-1">
-                              <div className="text-[11px] font-bold text-indigo-700 flex items-center gap-1.5">
-                                <Sparkles size={13} className="text-indigo-600 shrink-0" />
-                                <span>
-                                  New First Timer — verify Name, Gender, Parent Contact &amp; Location:
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                                <input
-                                  type="text"
-                                  placeholder="Full Name *"
-                                  value={item.firstTimerName}
-                                  onChange={(e) => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      firstTimerName: e.target.value,
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className="sm:col-span-4 p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                                />
-                                <select
-                                  value={item.firstTimerGender}
-                                  onChange={(e) => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      firstTimerGender: e.target.value as "MALE" | "FEMALE",
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className="sm:col-span-2 p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                                >
-                                  <option value="MALE">Male</option>
-                                  <option value="FEMALE">Female</option>
-                                </select>
-                                <input
-                                  type="tel"
-                                  placeholder="Parent Phone"
-                                  value={item.firstTimerPhone}
-                                  onChange={(e) => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      firstTimerPhone: e.target.value,
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className="sm:col-span-3 p-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800"
-                                />
-                                <input
-                                  type="text"
-                                  placeholder="Location / Address"
-                                  value={item.firstTimerLocation}
-                                  onChange={(e) => {
-                                    const next = [...smartPasteItems];
-                                    next[idx] = {
-                                      ...item,
-                                      firstTimerLocation: e.target.value,
-                                    };
-                                    setSmartPasteItems(next);
-                                  }}
-                                  className="sm:col-span-3 p-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800"
-                                />
-                              </div>
-                            </div>
-                          )}
-                        </div>
+                        </React.Fragment>
                       );
                     })}
                   </div>
@@ -2643,11 +2857,11 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
+            <div className="px-4 py-3 sm:px-6 sm:py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsSmartPasteOpen(false)}
-                className="px-4 py-2.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+                className="px-3.5 py-2.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold transition-colors"
               >
                 Cancel
               </button>
@@ -2656,10 +2870,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                   type="button"
                   disabled={!smartPasteRawText.trim()}
                   onClick={handleAnalyzeSmartPaste}
-                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-200 transition-all flex items-center gap-1.5"
+                  className="px-4 sm:px-5 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md shadow-purple-200 transition-all flex items-center gap-1.5"
                 >
                   <CheckCircle2 size={15} />
-                  Match &amp; Review List
+                  <span>Match and Review ({smartPasteLivePreview.totalNames})</span>
                 </button>
               ) : (
                 <button
@@ -2669,12 +2883,14 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                     smartPasteItems.every((i) => i.status === "SKIP" || i.status === "ALREADY_MARKED")
                   }
                   onClick={handleConfirmSmartPaste}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-200 transition-all flex items-center gap-1.5"
+                  className="px-4 sm:px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-200 transition-all flex items-center gap-1.5"
                 >
                   <Save size={15} />
-                  {isRecordingSmartPaste
-                    ? "Recording Attendance..."
-                    : `Confirm and Record (${smartPasteItems.filter((i) => i.status !== "SKIP" && i.status !== "ALREADY_MARKED").length})`}
+                  <span>
+                    {isRecordingSmartPaste
+                      ? "Recording..."
+                      : `Confirm and Record (${smartPasteItems.filter((i) => i.status !== "SKIP" && i.status !== "ALREADY_MARKED").length})`}
+                  </span>
                 </button>
               )}
             </div>
@@ -2869,6 +3085,17 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                             className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${isPresent ? "bg-white/30" : "bg-slate-100 text-slate-500"}`}
                           >
                             {member.assignedChurch}
+                          </span>
+                        )}
+                        {isBirthdayThisWeek(member.birthDate) && (
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded font-bold inline-flex items-center gap-1 ${
+                              isPresent
+                                ? "bg-pink-500/30 text-current border border-pink-300"
+                                : "bg-pink-50 text-pink-600 border border-pink-200"
+                            }`}
+                          >
+                            🎂 Birthday Week
                           </span>
                         )}
                         {/* Assigned Shepherd Badge */}
@@ -3194,21 +3421,23 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       )}
 
       {/* Floating Quick Save Pill so users never have to scroll up to save */}
-      <div className="fixed bottom-20 md:bottom-8 right-4 md:right-8 z-40 animate-in fade-in slide-in-from-bottom-3">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={isSaving}
-          className={`flex items-center gap-2 px-5 py-3 rounded-full font-extrabold text-xs sm:text-sm shadow-xl transition-all active:scale-95 text-white ${successMsg && !successMsg.includes("Error")
-            ? "bg-emerald-600 shadow-emerald-200"
-            : "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-300 disabled:opacity-70"
-            }`}
-          title="Save Attendance without scrolling"
-        >
-          {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-          <span>Save Attendance ({totalSavedInState})</span>
-        </button>
-      </div>
+      {!isSmartPasteOpen && !isAddingFNF && !showLeaderboard && !showEventModal && (
+        <div className="fixed bottom-20 md:bottom-8 right-4 md:right-8 z-40 animate-in fade-in slide-in-from-bottom-3">
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className={`flex items-center gap-2 px-5 py-3 rounded-full font-extrabold text-xs sm:text-sm shadow-xl transition-all active:scale-95 text-white ${successMsg && !successMsg.includes("Error")
+              ? "bg-emerald-600 shadow-emerald-200"
+              : "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-300 disabled:opacity-70"
+              }`}
+            title="Save Attendance without scrolling"
+          >
+            {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+            <span>Save Attendance ({totalSavedInState})</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

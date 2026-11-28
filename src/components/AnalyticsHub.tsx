@@ -147,7 +147,7 @@ const DemographicsChart = ({
         break;
       default: // "All" or unknown
         ageGroups = [
-          { group: "I (0-2)", min: 0, max: 2, count: 0, desc: "Infants & Toddlers" },
+          { group: "I (0-2)", min: 0, max: 2, count: 0, desc: "Infants and Toddlers" },
           { group: "K (3-5)", min: 3, max: 5, count: 0, desc: "Kindergarten" },
           { group: "LJ (6-8)", min: 6, max: 8, count: 0, desc: "Lower Junior" },
           { group: "UJ (9-12)", min: 9, max: 12, count: 0, desc: "Upper Junior" },

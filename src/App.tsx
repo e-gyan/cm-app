@@ -627,7 +627,7 @@ const App: React.FC = () => {
           if (pendingOutreach.length > 0) {
             localStorage.setItem(storageKey, "1");
             const msg = `Outreach Accountability: You have ${pendingOutreach.length} scheduled visit/call follow-up session(s) pending completion.`;
-            dispatchDeviceNotification("Outreach & Visitation Reminder", msg);
+            dispatchDeviceNotification("Outreach and Visitation Reminder", msg);
             recordActivityNotification({
               type: "OUTREACH",
               message: msg,

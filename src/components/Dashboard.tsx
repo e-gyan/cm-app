@@ -3,7 +3,7 @@ import { motion } from "motion/react";
 import { AppData, MemberType, MemberStatus, type Church, Member, isFnfMember, isVisitorMember, isFnfCombined, AppSettings } from "../types";
 import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel } from "../lib/teacherDivision";
 import { updateTargets } from "../services/storageService";
-import { isSundayAttendance } from "../lib/dateUtils";
+import { isSundayAttendance, isBirthdayThisWeek, extractBirthMonthDay } from "../lib/dateUtils";
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -65,34 +65,6 @@ interface DashboardProps {
 const formatDateDDMMYYYY = (dateStr: string) => {
   const d = new Date(dateStr);
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-};
-
-const isBirthdayThisWeek = (birthDateString?: string) => {
-  if (!birthDateString) return false;
-  const parts = birthDateString.includes("-")
-    ? birthDateString.split("-")
-    : birthDateString.split("/");
-  let month, day;
-  if (birthDateString.includes("-")) {
-    month = parseInt(parts[1], 10);
-    day = parseInt(parts[2], 10);
-  } else {
-    day = parseInt(parts[0], 10);
-    month = parseInt(parts[1], 10);
-  }
-
-  if (isNaN(day) || isNaN(month)) return false;
-
-  const today = new Date();
-  const currentYear = today.getFullYear();
-  const bdayThisYear = new Date(currentYear, month - 1, day);
-
-  const startOfWeek = new Date(today);
-  startOfWeek.setDate(today.getDate() - today.getDay());
-  const endOfWeek = new Date(today);
-  endOfWeek.setDate(today.getDate() + (6 - today.getDay()));
-
-  return bdayThisYear >= startOfWeek && bdayThisYear <= endOfWeek;
 };
 
 const formatDuration = (mins: number) => {
@@ -1018,6 +990,16 @@ const AdminDashboard: React.FC<{
         </motion.div>
       </div>
 
+      <UpcomingBirthdays
+        members={data.members.filter(
+          (m) =>
+            matchesScope(m, activeBranchId, data.settings?.organization) &&
+            [MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status)
+        )}
+        settings={data.settings}
+        showChurchBadge
+      />
+
       {totalPop === 0 && totalAvg === 0 && (
         <motion.div
           variants={itemVariants}
@@ -1213,18 +1195,18 @@ const AdminDashboard: React.FC<{
   );
 };
 
-const UpcomingBirthdays: React.FC<{ members: Member[]; settings?: AppSettings }> = ({ members, settings }) => {
+const UpcomingBirthdays: React.FC<{
+  members: Member[];
+  settings?: AppSettings;
+  showChurchBadge?: boolean;
+}> = ({ members, settings, showChurchBadge = false }) => {
   const birthdaysThisWeek = useMemo(() => {
-    return members.filter(m => isBirthdayThisWeek(m.birthDate)).sort((a, b) => {
-      if (!a.birthDate || !b.birthDate) return 0;
-      const getDayMonth = (d: string) => {
-        const parts = d.includes("-") ? d.split("-") : d.split("/");
-        return d.includes("-") ? { d: parseInt(parts[2], 10), m: parseInt(parts[1], 10) } : { d: parseInt(parts[0], 10), m: parseInt(parts[1], 10) };
-      };
-      const dateA = getDayMonth(a.birthDate);
-      const dateB = getDayMonth(b.birthDate);
-      if (dateA.m !== dateB.m) return dateA.m - dateB.m;
-      return dateA.d - dateB.d;
+    return members.filter((m) => isBirthdayThisWeek(m.birthDate)).sort((a, b) => {
+      const dateA = extractBirthMonthDay(a.birthDate);
+      const dateB = extractBirthMonthDay(b.birthDate);
+      if (!dateA || !dateB) return 0;
+      if (dateA.month !== dateB.month) return dateA.month - dateB.month;
+      return dateA.day - dateB.day;
     });
   }, [members]);
 
@@ -1233,7 +1215,7 @@ const UpcomingBirthdays: React.FC<{ members: Member[]; settings?: AppSettings }>
   return (
     <motion.div variants={itemVariants} className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100">
       <h3 className="font-bold text-slate-800 flex items-center gap-2 mb-6 text-sm uppercase tracking-wider">
-        <PartyPopper size={16} className="text-pink-500" /> Upcoming Birthdays (This Week)
+        <PartyPopper size={16} className="text-pink-500" /> Upcoming Birthdays (This Week • {birthdaysThisWeek.length})
       </h3>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {birthdaysThisWeek.map((member) => (
@@ -1243,9 +1225,14 @@ const UpcomingBirthdays: React.FC<{ members: Member[]; settings?: AppSettings }>
             </div>
             <div className="flex-1 min-w-0">
               <h4 className="font-bold text-slate-800 truncate">{member.name}</h4>
-              <p className="text-xs font-medium text-slate-500 flex items-center gap-2">
+              <p className="text-xs font-medium text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
                 <Calendar size={12} />
-                {member.birthDate}
+                <span>{member.birthDate}</span>
+                {showChurchBadge && member.assignedChurch && (
+                  <span className="text-[10px] bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-100 text-indigo-700 uppercase font-extrabold">
+                    {member.assignedChurch}
+                  </span>
+                )}
                 <span className="text-[10px] bg-white px-2 py-0.5 rounded-full border border-pink-100 text-pink-500 uppercase tracking-wider font-bold">
                   {isVisitorMember(member, settings) ? "First Timer" : isFnfMember(member, settings) ? "FNF" : member.type}
                 </span>
@@ -1801,32 +1788,13 @@ const ChurchDashboard: React.FC<{
       }
 
       // 4. Birthdays This Week
-      const today = new Date();
-      const startOfWeek = new Date(today);
-      startOfWeek.setDate(today.getDate() - today.getDay());
-      startOfWeek.setHours(0, 0, 0, 0);
-      const endOfWeek = new Date(startOfWeek);
-      endOfWeek.setDate(startOfWeek.getDate() + 6);
-      endOfWeek.setHours(23, 59, 59, 999);
-
-      const isBirthdayThisWeek = (birthDateString?: string) => {
-        if (!birthDateString) return false;
-        const parts = birthDateString.includes("-") ? birthDateString.split("-") : birthDateString.split("/");
-        let month, day;
-        if (birthDateString.includes("-")) {
-          month = parseInt(parts[1], 10);
-          day = parseInt(parts[2], 10);
-        } else {
-          day = parseInt(parts[0], 10);
-          month = parseInt(parts[1], 10);
-        }
-        if (isNaN(month) || isNaN(day)) return false;
-
-        const bdayThisYear = new Date(today.getFullYear(), month - 1, day);
-        return bdayThisYear >= startOfWeek && bdayThisYear <= endOfWeek;
-      };
-
-      const bdayCount = data.members.filter(m => m.assignedChurch === activeChurch && m.status !== MemberStatus.ARCHIVED && isBirthdayThisWeek(m.birthDate)).length;
+      const bdayCount = data.members.filter(
+        (m) =>
+          m.assignedChurch === activeChurch &&
+          matchesScope(m, activeBranchId, data.settings?.organization) &&
+          m.status !== MemberStatus.ARCHIVED &&
+          isBirthdayThisWeek(m.birthDate)
+      ).length;
       if (bdayCount > 0) {
         tips.push({
           id: tips.length + 1,

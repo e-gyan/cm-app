@@ -12,7 +12,7 @@ import {
   isVisitorMember,
   isFnfCombined,
 } from "../types";
-import { isSundayAttendance, isCellAttendance, isWednesday } from "../lib/dateUtils";
+import { isSundayAttendance, isCellAttendance, isWednesday, isBirthdayThisWeek } from "../lib/dateUtils";
 import {
   User,
   Users,
@@ -502,6 +502,17 @@ const MembersList: React.FC<MembersListProps> = ({
         try {
           await updateMember(editingId, updatedMember);
           await onUpdate();
+          const bdayNow = isBirthdayThisWeek(updatedMember.birthDate);
+          const promoNow = getPromotionStatus(updatedMember.assignedChurch as Church, updatedMember.birthDate);
+          setToastMessage({
+            title: bdayNow ? "🎂 Birthday This Week!" : "Record Updated",
+            message: bdayNow
+              ? `${updatedMember.name}'s birthday falls this week and is now highlighted across the app.`
+              : promoNow.label === "YES" || promoNow.label === "SOON"
+              ? `${updatedMember.name} updated (${getCheckColumnName()}: ${promoNow.label}${promoNow.remainingText ? ` • ${promoNow.remainingText}` : ""}).`
+              : `${updatedMember.name}'s profile was updated.`,
+          });
+          setTimeout(() => setToastMessage(null), 4000);
         } catch (err) {
           console.error("Failed to update member:", err);
         }
@@ -536,6 +547,14 @@ const MembersList: React.FC<MembersListProps> = ({
       try {
         await addMember(newMember);
         await onUpdate();
+        const bdayNow = isBirthdayThisWeek(newMember.birthDate);
+        setToastMessage({
+          title: bdayNow ? "🎂 Member Added (Birthday This Week!)" : "Member Added",
+          message: bdayNow
+            ? `${newMember.name} added and immediately highlighted for Birthday Week!`
+            : `${newMember.name} has been added to ${newMember.assignedChurch} Church.`,
+        });
+        setTimeout(() => setToastMessage(null), 4000);
       } catch (err) {
         console.error("Failed to add member:", err);
       }
@@ -856,37 +875,6 @@ const MembersList: React.FC<MembersListProps> = ({
     return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
   };
 
-  const isBirthdayThisWeek = (birthDateString?: string) => {
-    if (!birthDateString) return false;
-    const parts = birthDateString.includes("-")
-      ? birthDateString.split("-")
-      : birthDateString.split("/");
-    let month, day;
-    if (birthDateString.includes("-")) {
-      month = parseInt(parts[1], 10);
-      day = parseInt(parts[2], 10);
-    } else {
-      day = parseInt(parts[0], 10);
-      month = parseInt(parts[1], 10);
-    }
-
-    if (isNaN(day) || isNaN(month)) return false;
-
-    const today = new Date();
-    const currentYear = today.getFullYear();
-    const bdayThisYear = new Date(currentYear, month - 1, day);
-
-    const startOfWeek = new Date(today);
-    startOfWeek.setDate(today.getDate() - today.getDay());
-    startOfWeek.setHours(0, 0, 0, 0);
-
-    const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(startOfWeek.getDate() + 6);
-    endOfWeek.setHours(23, 59, 59, 999);
-
-    return bdayThisYear >= startOfWeek && bdayThisYear <= endOfWeek;
-  };
-
   const getMemberAttendanceCount = (member: Member) => {
     const summary = computeChildYearlyAttendance(
       member,
@@ -1139,7 +1127,7 @@ const MembersList: React.FC<MembersListProps> = ({
                     )}
                     <th className="px-6 py-4 w-[250px]">Full Name</th>
                     <th className="px-6 py-4">Assigned Church</th>
-                    {isAdmin && <th className="px-6 py-4">Branch & Zone</th>}
+                    {isAdmin && <th className="px-6 py-4">Branch and Zone</th>}
                     <th className="px-6 py-4">Role</th>
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Birth Date</th>
@@ -2788,6 +2776,50 @@ const MembersList: React.FC<MembersListProps> = ({
       </div>
 
       <div className="space-y-4">
+        {/* Reactive Birthdays This Week Banner */}
+        {(() => {
+          const celebrants = (data.members || []).filter(
+            (m) =>
+              m.status !== MemberStatus.ARCHIVED &&
+              m.status !== MemberStatus.TRANSFERRED &&
+              matchesScope(m, activeBranchId, data.settings?.organization) &&
+              (!currentChurchScope || m.assignedChurch === currentChurchScope) &&
+              isBirthdayThisWeek(m.birthDate)
+          );
+          if (celebrants.length === 0) return null;
+          return (
+            <div className="bg-gradient-to-r from-pink-50 via-rose-50 to-amber-50 border border-pink-200/80 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 animate-in fade-in duration-200">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-pink-100 text-pink-600 rounded-xl shrink-0">
+                  <PartyPopper size={16} />
+                </div>
+                <div>
+                  <div className="text-xs font-extrabold text-pink-900">
+                    Birthdays This Week ({celebrants.length})
+                  </div>
+                  <div className="text-[11px] text-pink-700 font-medium">
+                    Celebrants are highlighted live across Dashboard, People Hub, Attendance, and Reports.
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {celebrants.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSearchTerm(c.name)}
+                    className="px-2.5 py-1 rounded-full bg-white hover:bg-pink-100 text-pink-800 border border-pink-200 text-xs font-bold transition-colors flex items-center gap-1 shadow-2xs"
+                    title="Click to locate in list"
+                  >
+                    <span>🎂 {c.name}</span>
+                    <span className="text-[10px] text-pink-500">({formatBirthDate(c.birthDate || "")})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Real-time Fuzzy Search */}
         <div className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 relative">
           <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-gray-400">

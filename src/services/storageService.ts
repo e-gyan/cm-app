@@ -614,7 +614,7 @@ const fetchFromCloud = async (): Promise<AppData> => {
   try {
     const docSnap = await getDoc(getAppDataRef());
     if (docSnap.exists()) {
-      const queued = getOfflineQueue();
+      const queued = { ...getOfflineQueue(), ...pendingUpdates };
       const mergedRaw =
         Object.keys(queued).length > 0
           ? { ...docSnap.data(), ...queued }
@@ -700,7 +700,7 @@ export const subscribeToData = (callback: (data: AppData) => void) => {
     getAppDataRef(),
     (docSnap) => {
       if (docSnap.exists()) {
-        const queued = getOfflineQueue();
+        const queued = { ...getOfflineQueue(), ...pendingUpdates };
         const mergedRaw =
           Object.keys(queued).length > 0
             ? { ...docSnap.data(), ...queued }
@@ -735,8 +735,9 @@ export const flushPendingWrites = async () => {
   const payload = { ...offlineQueue, ...pendingUpdates };
   pendingUpdates = {};
   if (Object.keys(payload).length > 0) {
+    // Persist payload immediately to local offline queue so in-flight snapshots never overwrite fresh local edits
+    saveOfflineQueue(payload);
     if (typeof window !== "undefined" && navigator.onLine === false) {
-      saveOfflineQueue(payload);
       return;
     }
     try {
