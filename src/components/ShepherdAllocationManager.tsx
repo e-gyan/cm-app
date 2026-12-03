@@ -44,6 +44,7 @@ import {
   Plus,
 } from "lucide-react";
 import { MemberAvatar } from "./MemberAvatar";
+import { ModalPortal } from "./ModalPortal";
 
 interface ShepherdAllocationManagerProps {
   data: AppData;
@@ -1510,8 +1511,8 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
 
       {/* DEDICATED MOVE / REASSIGN DIALOG (MAKES TRANSFER CRYSTAL CLEAR) */}
       {movingChild && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 animate-in zoom-in-95 border border-slate-100 space-y-4">
+        <ModalPortal onClose={() => setMovingChild(null)}>
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95 border border-slate-100 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
@@ -1690,13 +1691,19 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
-      {/* DEDICATED FAMILY & HOUSEHOLD DECISION MODAL */}
+      {/* DEDICATED FAMILY AND HOUSEHOLD DECISION MODAL */}
       {familyManagingChild && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 animate-in zoom-in-95 border border-slate-100 space-y-4 max-h-[90vh] overflow-y-auto">
+        <ModalPortal
+          onClose={() => {
+            setFamilyManagingChild(null);
+            setLinkTargetMemberId("");
+            setCustomFamilyNameInput("");
+          }}
+        >
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 animate-in zoom-in-95 border border-slate-100 space-y-4 max-h-[90dvh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-3">
@@ -1949,7 +1956,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Bottom Reset & Link Information */}

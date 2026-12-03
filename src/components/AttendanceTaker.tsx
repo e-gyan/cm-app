@@ -50,6 +50,7 @@ import {
 import { sanitizeInput, determineGenderByName } from "../services/securityService";
 import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
+import { ModalPortal } from "./ModalPortal";
 import {
   isSunday,
   isWednesday,
@@ -178,6 +179,19 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
   // Bulk Check-in State
   const [isBulkMode, setIsBulkMode] = useState(false);
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string>>(new Set());
+  const gridScrollRef = React.useRef<HTMLDivElement>(null);
+
+  // Restore exact Attendance grid scroll position on mount / return
+  useEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const saved = Number(sessionStorage.getItem("attendance_grid_scroll") || "0");
+    if (saved > 0) {
+      requestAnimationFrame(() => {
+        el.scrollTop = saved;
+      });
+    }
+  }, []);
 
   const [attendanceMode, setAttendanceMode] = useState<"MEMBERS" | "STAFF">(
     () => (sessionStorage.getItem("attendance_mode") as any) || "MEMBERS",
@@ -2133,8 +2147,8 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       )}
 
       {isAddingFNF && (
-        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl shadow-2xl p-4 sm:p-6 animate-in zoom-in-95 relative border border-slate-100">
+        <ModalPortal onClose={() => setIsAddingFNF(false)}>
+          <div className="bg-white w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl shadow-2xl p-4 sm:p-6 animate-in zoom-in-95 relative border border-slate-100">
             <button
               onClick={() => setIsAddingFNF(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 transition-colors p-1 rounded-full hover:bg-slate-100"
@@ -2374,13 +2388,13 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* SMART PASTE ATTENDANCE POP MODAL (For App Heads and Users) */}
       {isSmartPasteOpen && (
-        <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-2xl h-[92dvh] sm:h-auto sm:max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-100">
+        <ModalPortal onClose={() => setIsSmartPasteOpen(false)}>
+          <div className="bg-white w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 border border-slate-100">
             {/* Header */}
             <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-gradient-to-r from-purple-600 to-indigo-600 text-white flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -2895,11 +2909,17 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* 2. MAIN GRID (Scrolls smoothly underneath static controls) */}
-      <div className="flex-1 overflow-y-auto overscroll-contain pr-1 pb-28 md:pb-20">
+      <div
+        ref={gridScrollRef}
+        onScroll={(e) => {
+          sessionStorage.setItem("attendance_grid_scroll", String(e.currentTarget.scrollTop));
+        }}
+        className="flex-1 overflow-y-auto overscroll-contain pr-1 pb-28 md:pb-20"
+      >
         {isCombinedView && filteredMembers.length > 0 && (
           <div className="mb-2 text-center text-xs font-bold text-slate-400 uppercase tracking-widest">
             Viewing All Churches ({filteredMembers.length})
@@ -3274,8 +3294,8 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
 
       {/* Event Name Modal */}
       {showEventModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-6 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setShowEventModal(false)}>
+          <div className="bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-100 p-6 animate-in zoom-in-95">
             <h3 className="text-xl font-bold text-slate-800 mb-4">
               Name this Special Event
             </h3>
@@ -3306,13 +3326,13 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Leaderboard Modal */}
       {showLeaderboard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in zoom-in-95">
+        <ModalPortal onClose={() => setShowLeaderboard(false)}>
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[82dvh] animate-in zoom-in-95">
             <div className="p-6 bg-gradient-to-br from-amber-400 to-orange-500 text-white relative overflow-hidden">
               <div className="relative z-10 flex justify-between items-center">
                 <h3 className="text-2xl font-bold flex items-center gap-2">
@@ -3391,7 +3411,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Bulk Check-In FAB */}

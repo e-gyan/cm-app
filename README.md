@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.9.0-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Smart%20Paste%20and%20Dynamic%20Reports-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.9.1-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Focused%20Modals%20and%20State%20Restore-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 

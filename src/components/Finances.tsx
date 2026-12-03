@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { AppData, Transaction, type Church, Member } from "../types";
 import { deleteTransaction, addTransaction } from "../services/storageService";
 import { matchesScope, getScopeDisplayLabel } from "../lib/teacherDivision";
+import { ModalPortal } from "./ModalPortal";
 import {
   Plus,
   Trash2,
@@ -367,8 +368,8 @@ const Finances: React.FC<FinancesProps> = ({
 
       {/* Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setIsModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-xl font-bold text-slate-800">
                 New Transaction
@@ -531,7 +532,7 @@ const Finances: React.FC<FinancesProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Transaction List */}

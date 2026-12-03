@@ -60,6 +60,7 @@ import { sanitizeInput } from "../services/securityService";
 import { matchesScope, getScopeDisplayLabel, setHookedTeacherId, isStaffOrTeacher } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
 import { PhotoStudioModal } from "./PhotoStudioModal";
+import { ModalPortal } from "./ModalPortal";
 import {
   BarChart,
   Bar,
@@ -3073,10 +3074,16 @@ const MembersList: React.FC<MembersListProps> = ({
         </button>
       )}
 
-      {/* UNIFIED SIDE DRAWER (CREATE & EDIT) */}
+      {/* UNIFIED SIDE DRAWER (CREATE AND EDIT) */}
       {(isCreateModalOpen || isEditModalOpen) && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-300">
-          <div className="bg-gray-50 w-full max-w-md h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 ease-out border-l border-gray-200">
+        <ModalPortal
+          align="end"
+          onClose={() => {
+            setIsCreateModalOpen(false);
+            setIsEditModalOpen(false);
+          }}
+        >
+          <div className="bg-gray-50 w-full max-w-md h-[100dvh] shadow-2xl flex flex-col animate-in slide-in-from-right duration-300 ease-out border-l border-gray-200">
             {/* Drawer Header */}
             <div className="bg-white px-6 py-5 border-b border-gray-200 shrink-0 flex items-center justify-between sticky top-0 z-10">
               <div className="flex items-center gap-3">
@@ -3138,7 +3145,7 @@ const MembersList: React.FC<MembersListProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* PHOTO STUDIO MODAL */}
@@ -3152,8 +3159,8 @@ const MembersList: React.FC<MembersListProps> = ({
 
       {/* HISTORY MODAL */}
       {historyMemberId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md flex flex-col max-h-[80vh] animate-in zoom-in-95 overflow-hidden">
+        <ModalPortal onClose={() => setHistoryMemberId(null)}>
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md flex flex-col max-h-[85dvh] animate-in zoom-in-95 overflow-hidden">
             {/* Header */}
             <div className="p-6 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0">
               <div>
@@ -3471,13 +3478,13 @@ const MembersList: React.FC<MembersListProps> = ({
               })()}
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
 
       {vacationMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setVacationMember(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <h3 className="text-lg font-bold text-gray-800 text-center mb-2">
               Manage Leave / Vacation
             </h3>
@@ -3503,13 +3510,18 @@ const MembersList: React.FC<MembersListProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* CONFIRMATION DIALOG - ARCHIVE */}
       {(memberToArchive || isBulkArchiveConfirming) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-in zoom-in-95">
+        <ModalPortal
+          onClose={() => {
+            setMemberToArchive(null);
+            setIsBulkArchiveConfirming(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <div className="flex items-center justify-center w-12 h-12 rounded-full bg-red-100 text-red-600 mb-4 mx-auto">
               <AlertCircle size={24} />
             </div>
@@ -3541,13 +3553,18 @@ const MembersList: React.FC<MembersListProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* CONFIRMATION DIALOG - DELETE */}
       {(memberToDelete || isBulkDeleteConfirming) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-in zoom-in-95">
+        <ModalPortal
+          onClose={() => {
+            setMemberToDelete(null);
+            setIsBulkDeleteConfirming(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <div className="flex items-center justify-center w-12 h-12 rounded-full bg-red-100 text-red-600 mb-4 mx-auto">
               <AlertCircle size={24} />
             </div>
@@ -3579,13 +3596,20 @@ const MembersList: React.FC<MembersListProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* TRANSFER MODAL */}
       {transferMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 animate-in zoom-in-95 border border-slate-100">
+        <ModalPortal
+          onClose={() => {
+            setTransferMember(null);
+            setTransferTarget("");
+            setTransferBranchTarget("");
+            setTransferZoneTarget("");
+          }}
+        >
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95 border border-slate-100">
             <div className="flex items-center justify-center w-12 h-12 rounded-2xl bg-fuchsia-100 text-fuchsia-600 mb-3 mx-auto">
               <ArrowRightLeft size={24} />
             </div>
@@ -3704,7 +3728,7 @@ const MembersList: React.FC<MembersListProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
       {/* TOAST NOTIFICATION */}
       {toastMessage && (
@@ -3726,8 +3750,8 @@ const MembersList: React.FC<MembersListProps> = ({
 
       {/* BULK GENDER MODAL */}
       {isBulkGenderModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setIsBulkGenderModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <div className="flex items-center justify-center w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 mb-4 mx-auto">
               <User size={24} />
             </div>
@@ -3782,13 +3806,13 @@ const MembersList: React.FC<MembersListProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* BULK MODIFY ROLE / STATUS MODAL */}
       {isBulkModifyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setIsBulkModifyModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <div className="flex items-center justify-center w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 mb-3 mx-auto">
               <Edit2 size={22} />
             </div>
@@ -3856,13 +3880,13 @@ const MembersList: React.FC<MembersListProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* BULK ASSIGN MODAL */}
       {isBulkAssignModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setIsBulkAssignModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <div className="flex items-center justify-center w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 mb-4 mx-auto">
               <MapPin size={24} />
             </div>
@@ -3975,13 +3999,13 @@ const MembersList: React.FC<MembersListProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* BULK ADD MODAL */}
       {isBulkAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 animate-in zoom-in-95 flex flex-col max-h-[90vh]">
+        <ModalPortal onClose={() => setIsBulkAddModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 animate-in zoom-in-95 flex flex-col max-h-[90dvh]">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-3">
                 <div className="flex items-center justify-center w-10 h-10 rounded-full bg-indigo-100 text-indigo-600">
@@ -4046,7 +4070,7 @@ const MembersList: React.FC<MembersListProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

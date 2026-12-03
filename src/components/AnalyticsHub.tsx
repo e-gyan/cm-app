@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { AppData, type Church, Member, MemberType, MemberStatus, isFnfMember, isVisitorMember, isFnfCombined } from "../types";
 import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel } from "../lib/teacherDivision";
 import { isSundayAttendance } from "../lib/dateUtils";
+import { ModalPortal } from "./ModalPortal";
 import {
   AreaChart,
   Area,
@@ -2275,8 +2276,8 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
 
       {/* DETAILS MODAL */}
       {selectedChartDate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-xl border border-slate-100 flex flex-col max-h-[85vh] animate-in zoom-in-95">
+        <ModalPortal onClose={() => setSelectedChartDate(null)}>
+          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-100 flex flex-col max-h-[85dvh] animate-in zoom-in-95">
             <div className="flex justify-between items-center p-4 border-b border-slate-100 bg-slate-50 rounded-t-3xl text-slate-800">
               <div>
                 <h3 className="font-bold">
@@ -2340,7 +2341,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

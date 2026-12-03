@@ -1,6 +1,7 @@
 import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel, isStaffOrTeacher } from "../lib/teacherDivision";
 import { generatePrayerSchedule, generateOutreachSchedule } from "../services/storageService";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
+import { ModalPortal } from "./ModalPortal";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   AppData,
@@ -3043,8 +3044,13 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
         const isAlreadyComplete = activeSlot?.isCompleted;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-            <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl">
+          <ModalPortal
+            onClose={() => {
+              setPrayerDurationModal(null);
+              setCustomPrayerMins("");
+            }}
+          >
+            <div className="bg-white rounded-3xl p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 animate-in zoom-in-95">
               <div className="flex items-center gap-2 mb-2 text-indigo-600">
                 <Clock size={20} />
                 <h3 className="font-bold text-lg text-slate-800">
@@ -3136,14 +3142,14 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </ModalPortal>
         );
       })()}
 
       {/* CALL MODAL */}
       {callModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl">
+        <ModalPortal onClose={() => setCallModal(null)}>
+          <div className="bg-white rounded-3xl p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 animate-in zoom-in-95">
             <h3 className="font-bold text-lg mb-1 text-slate-800">
               Record {callModal.method}
             </h3>
@@ -3197,7 +3203,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
               Cancel
             </button>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* MOVE MODAL */}
@@ -3206,8 +3212,13 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
         const todayStr = new Date().toISOString().split("T")[0];
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-            <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl space-y-4">
+          <ModalPortal
+            onClose={() => {
+              setMoveModal(null);
+              setCustomRescheduleDate("");
+            }}
+          >
+            <div className="bg-white rounded-3xl p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 space-y-4 animate-in zoom-in-95">
               <div>
                 <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2">
                   <ArrowRightLeft size={18} className="text-indigo-600" /> Reschedule Visit
@@ -3308,7 +3319,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
                 Cancel
               </button>
             </div>
-          </div>
+          </ModalPortal>
         );
       })()}
 
@@ -3332,8 +3343,8 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
 
       {/* CONFIRM COMPLETION MODAL */}
       {completionConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl text-center">
+        <ModalPortal onClose={() => confirmCompletion(false)}>
+          <div className="bg-white rounded-3xl p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 text-center animate-in zoom-in-95">
             <div className="w-16 h-16 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4">
               <CheckCircle2 size={32} />
             </div>
@@ -3358,7 +3369,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* FLOATING SAVE BUTTON */}
@@ -3392,8 +3403,8 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
 
       {/* MESSAGE OPTION MODAL */}
       {messageTarget && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl flex flex-col animate-in zoom-in-95">
+        <ModalPortal onClose={() => setMessageTarget(null)}>
+          <div className="bg-white rounded-3xl p-6 w-full max-w-sm max-h-[90dvh] overflow-y-auto shadow-2xl border border-slate-100 flex flex-col animate-in zoom-in-95">
             <div className="flex justify-between items-center mb-6">
               <h3 className="font-bold text-lg text-slate-800">
                 Message {messageTarget.name.split(" ")[0]}
@@ -3433,11 +3444,11 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
       {editingMember && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <ModalPortal onClose={() => setEditingMember(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md max-h-[90dvh] overflow-y-auto animate-in zoom-in-95 duration-200">
             <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <h3 className="font-bold text-slate-800">Edit {editingMember.name}</h3>
               <button
@@ -3503,7 +3514,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
@@ -4576,8 +4587,8 @@ const AddMemberModal = ({
     .filter((m: Member) => m.name.toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in">
-      <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl flex flex-col max-h-[80vh]">
+    <ModalPortal onClose={onClose}>
+      <div className="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl border border-slate-100 flex flex-col max-h-[85dvh] animate-in zoom-in-95">
         <div className="flex justify-between items-center mb-4">
           <div>
             <h3 className="font-bold text-lg text-slate-800">Add Member</h3>
@@ -4652,7 +4663,7 @@ const AddMemberModal = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 

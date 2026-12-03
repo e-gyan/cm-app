@@ -4,6 +4,7 @@ import { AppData, MemberType, MemberStatus, type Church, Member, isFnfMember, is
 import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel } from "../lib/teacherDivision";
 import { updateTargets } from "../services/storageService";
 import { isSundayAttendance, isBirthdayThisWeek, extractBirthMonthDay } from "../lib/dateUtils";
+import { ModalPortal } from "./ModalPortal";
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -1128,10 +1129,10 @@ const AdminDashboard: React.FC<{
         ))}
       </motion.div>
 
-      {/* Target Modal code remains same... */}
+      {/* Target Modal */}
       {isTargetModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setIsTargetModalOpen(false)}>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-xl font-bold text-slate-800">
                 Set Membership Targets
@@ -1189,7 +1190,7 @@ const AdminDashboard: React.FC<{
               <Save size={18} /> Save Targets
             </button>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </motion.div>
   );

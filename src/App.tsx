@@ -45,6 +45,7 @@ import { DEFAULT_SETTINGS } from "./constants";
 import { matchesScope, getScopeDisplayLabel } from "./lib/teacherDivision";
 import { APP_VERSION } from "./version";
 import { ChangelogModal } from "./components/ChangelogModal";
+import { ModalPortal } from "./components/ModalPortal";
 import { SUITE_APPS } from "./config/suiteApps";
 import {
   AppSuiteSwitcherButton,
@@ -73,6 +74,19 @@ const App: React.FC = () => {
 
   const [visitedViews, setVisitedViews] = useState<Set<View>>(
     () => new Set(Object.values(View)),
+  );
+
+  // Exact Scroll Position Preservation across views and actions
+  const mainScrollRef = React.useRef<HTMLDivElement>(null);
+  const scrollPositionsMap = React.useRef<Record<string, number>>(
+    (() => {
+      try {
+        const raw = sessionStorage.getItem("cm_view_scroll_positions");
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    })()
   );
 
   useEffect(() => {
@@ -118,6 +132,22 @@ const App: React.FC = () => {
   const [deferredPwaPrompt, setDeferredPwaPrompt] = useState<any>(null);
   const [isPwaInstalled, setIsPwaInstalled] = useState<boolean>(false);
   const [showIosInstallModal, setShowIosInstallModal] = useState<boolean>(false);
+
+  // Restore exact scroll position whenever returning to a view or suite app
+  const activeScrollKey = activeSuiteApp === "cm-app" ? currentView : activeSuiteApp;
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el) return;
+    const savedTop = scrollPositionsMap.current[activeScrollKey] ?? 0;
+    requestAnimationFrame(() => {
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTo({
+          top: savedTop,
+          behavior: "instant" as ScrollBehavior,
+        });
+      }
+    });
+  }, [activeScrollKey]);
 
   const isIosDevice = useMemo(() => {
     if (typeof window === "undefined") return false;
@@ -1182,7 +1212,19 @@ const App: React.FC = () => {
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto p-4 md:p-10 scroll-smooth pb-24 md:pb-10">
+        <div
+          ref={mainScrollRef}
+          onScroll={(e) => {
+            scrollPositionsMap.current[activeScrollKey] = e.currentTarget.scrollTop;
+            try {
+              sessionStorage.setItem(
+                "cm_view_scroll_positions",
+                JSON.stringify(scrollPositionsMap.current)
+              );
+            } catch {}
+          }}
+          className="flex-1 overflow-y-auto p-4 md:p-10 pb-24 md:pb-10"
+        >
           <div className="max-w-7xl mx-auto space-y-8">
             
             {/* Branch Switcher for Mobile (Grouped by Zones & Branches) */}
@@ -1436,8 +1478,7 @@ const App: React.FC = () => {
             })()}
 
             <div
-              key={currentView}
-              className="animate-in fade-in slide-in-from-bottom-3 duration-300 relative"
+              className="relative"
               style={{ display: activeSuiteApp === "cm-app" ? "block" : "none" }}
             >
               {showDashboard && visitedViews.has(View.DASHBOARD) && (
@@ -1623,8 +1664,8 @@ const App: React.FC = () => {
 
       {/* iOS / iPhone Add to Home Screen Guide Modal */}
       {showIosInstallModal && (
-        <div className="fixed inset-0 z-[200] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in zoom-in-95">
+        <ModalPortal onClose={() => setShowIosInstallModal(false)} zIndexClass="z-[10030]">
+          <div className="bg-white rounded-3xl max-w-sm w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl border border-slate-100 space-y-4 animate-in zoom-in-95">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="p-2.5 bg-indigo-100 text-indigo-600 rounded-2xl">
@@ -1662,7 +1703,7 @@ const App: React.FC = () => {
               Got It
             </button>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import React from "react";
 import { X, History, Calendar, CheckCircle2, Tag } from "lucide-react";
 import { APP_VERSION, APP_RELEASE_NAME, APP_BUILD_DATE, CHANGELOG } from "../version";
+import { ModalPortal } from "./ModalPortal";
 
 interface ChangelogModalProps {
   isOpen: boolean;
@@ -11,8 +12,8 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/70 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85vh] border border-slate-100">
+    <ModalPortal onClose={onClose} zIndexClass="z-[10020]">
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[85dvh] border border-slate-100 animate-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-50 to-indigo-50/40">
           <div className="flex items-center gap-3">
@@ -112,6 +113,6 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({ isOpen, onClose 
           </button>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

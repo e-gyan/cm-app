@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.9.0";
-export const APP_RELEASE_NAME = "Church-Scoped Smart Paste, Reactive Birthdays, Sticky Settings and Dynamic Report Modes";
-export const APP_BUILD_DATE = "2026-11-28";
+export const APP_VERSION = "1.9.1";
+export const APP_RELEASE_NAME = "Viewport-Focused Modal Portals and Exact State Restoration";
+export const APP_BUILD_DATE = "2026-12-03";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.9.1",
+    date: "2026-12-03",
+    title: "Viewport-Focused Modal Portals and Exact State Restoration",
+    badge: "Current Release",
+    changes: [
+      "Moved all popups and modals into a dedicated viewport-locked ModalPortal with a clean, lightweight backdrop so dialogs always open centered in view without dark overlays or scrolling to the bottom, and restored exact view state and scroll position when navigating back.",
+    ],
+  },
   {
     version: "1.9.0",
     date: "2026-11-28",
     title: "Church-Scoped Smart Paste, Reactive Birthdays, Sticky Settings and Dynamic Report Modes",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Excluded church and category headings from Smart Paste confirmation lists, restricted name suggestions to the detected church, resized mobile attendance controls and modals, enabled instant birthday reactivity across all views, made the Settings menu sticky on scroll, differentiated Summary and Detailed modes in Dynamic Builder, and standardized copy to use 'and'.",
     ],
