@@ -61,6 +61,7 @@ import { matchesScope, getScopeDisplayLabel, setHookedTeacherId, isStaffOrTeache
 import { MemberAvatar } from "./MemberAvatar";
 import { PhotoStudioModal } from "./PhotoStudioModal";
 import { ModalPortal } from "./ModalPortal";
+import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import {
   BarChart,
   Bar,
@@ -2843,10 +2844,15 @@ const MembersList: React.FC<MembersListProps> = ({
             </h3>
 
             {/* Desktop: Horizontal Scroll */}
-            <div className="hidden md:flex bg-gray-50 rounded-xl p-1 overflow-x-auto max-w-full w-full sm:w-auto hide-scrollbar">
+            <SmoothHorizontalMenu
+              storageKey="members_church_bar"
+              activeId={churchFilter}
+              className="hidden md:flex bg-gray-50 rounded-xl p-1 overflow-x-auto max-w-full w-full sm:w-auto hide-scrollbar"
+            >
               {["All", ...availableChurches, "CM"].map((c) => (
                 <button
                   key={c}
+                  data-menu-id={c}
                   onClick={() => {
                     setChurchFilter(c);
                     setSelectedIds(new Set());
@@ -2856,7 +2862,7 @@ const MembersList: React.FC<MembersListProps> = ({
                   {c === "CM" ? "CM Directorate" : c === "All" ? "All" : c}
                 </button>
               ))}
-            </div>
+            </SmoothHorizontalMenu>
 
             {/* Mobile: Dropdown */}
             <div className="md:hidden w-full relative">
@@ -2890,10 +2896,15 @@ const MembersList: React.FC<MembersListProps> = ({
           </h3>
 
           {/* Desktop: Horizontal Scroll */}
-          <div className="hidden md:flex bg-gray-50 rounded-xl p-1 overflow-x-auto max-w-full w-full sm:w-auto hide-scrollbar">
+          <SmoothHorizontalMenu
+            storageKey="members_type_bar"
+            activeId={filter}
+            className="hidden md:flex bg-gray-50 rounded-xl p-1 overflow-x-auto max-w-full w-full sm:w-auto hide-scrollbar"
+          >
             {["CM", ...getCreationRoleOptions(), "MISSING_GENDER", "UNASSIGNED_BRANCH", "ARCHIVED"].map((f) => (
               <button
                 key={f}
+                data-menu-id={f}
                 onClick={() => {
                   setFilter(f);
                   setSelectedIds(new Set());
@@ -2903,7 +2914,7 @@ const MembersList: React.FC<MembersListProps> = ({
                 {(f as string) === "CM" ? "All Active" : (f as string) === "MISSING_GENDER" ? "Missing Gender" : (f as string) === "UNASSIGNED_BRANCH" ? "Unassigned Branch" : (f as string) === "ARCHIVED" ? "Archived" : f === MemberType.VISITOR ? "First Timers" : f === MemberType.FNF ? "FNFs" : (f as string) === "Teacher" ? "Shepherd" : f}
               </button>
             ))}
-          </div>
+          </SmoothHorizontalMenu>
 
           {/* Mobile: Dropdown */}
           <div className="md:hidden w-full relative">

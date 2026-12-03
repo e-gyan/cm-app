@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.9.1";
-export const APP_RELEASE_NAME = "Viewport-Focused Modal Portals and Exact State Restoration";
+export const APP_VERSION = "1.9.2";
+export const APP_RELEASE_NAME = "Smooth Sliding Horizontal Menus and Position Restoration";
 export const APP_BUILD_DATE = "2026-12-03";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.9.2",
+    date: "2026-12-03",
+    title: "Smooth Sliding Horizontal Menus and Position Restoration",
+    badge: "Current Release",
+    changes: [
+      "Added SmoothHorizontalMenu across mobile navigation, Reports, Outreach, Attendance, People Hub, and Settings so horizontal menu bars remember their exact scroll position, gently center the selected option, and support smooth touch, drag-with-momentum, and wheel sliding.",
+    ],
+  },
+  {
     version: "1.9.1",
     date: "2026-12-03",
     title: "Viewport-Focused Modal Portals and Exact State Restoration",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Moved all popups and modals into a dedicated viewport-locked ModalPortal with a clean, lightweight backdrop so dialogs always open centered in view without dark overlays or scrolling to the bottom, and restored exact view state and scroll position when navigating back.",
     ],

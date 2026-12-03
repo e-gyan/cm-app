@@ -2,6 +2,7 @@ import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel, isStaffOr
 import { generatePrayerSchedule, generateOutreachSchedule } from "../services/storageService";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { ModalPortal } from "./ModalPortal";
+import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   AppData,
@@ -1685,12 +1686,17 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
       )}
 
       {/* HEADER TABS */}
-      <div className="bg-white p-2 rounded-2xl shadow-sm border border-slate-100 flex gap-1.5 sticky top-0 z-30 overflow-x-auto hide-scrollbar">
+      <SmoothHorizontalMenu
+        storageKey="outreach_tabs"
+        activeId={activeTab}
+        className="bg-white p-2 rounded-2xl shadow-sm border border-slate-100 flex gap-1.5 sticky top-0 z-30 overflow-x-auto hide-scrollbar"
+      >
         {visibleOutreachTabs.map((tab) => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
+              data-menu-id={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`flex-1 min-w-[85px] flex justify-center items-center gap-2 py-2.5 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap ${activeTab === tab.id
                 ? "bg-indigo-600 text-white shadow-md"
@@ -1711,7 +1717,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
             </button>
           );
         })}
-      </div>
+      </SmoothHorizontalMenu>
 
       {isAdmin && (
         <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-100 flex flex-col sm:flex-row gap-3">

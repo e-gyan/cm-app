@@ -51,6 +51,7 @@ import { sanitizeInput, determineGenderByName } from "../services/securityServic
 import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
 import { ModalPortal } from "./ModalPortal";
+import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import {
   isSunday,
   isWednesday,
@@ -2029,7 +2030,11 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               </button>
             </div>
 
-            <div className="flex gap-2 overflow-x-auto pb-1 px-1 hide-scrollbar items-center">
+            <SmoothHorizontalMenu
+              storageKey="attendance_filter_bar"
+              activeId={filterType}
+              className="flex gap-2 overflow-x-auto pb-1 px-1 hide-scrollbar items-center"
+            >
               {canFilterChurch && (
                 <div className="flex items-center gap-1 pr-2 border-r border-slate-200 mr-1 shrink-0">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline">
@@ -2062,6 +2067,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               )}
 
               <button
+                data-menu-id="All"
                 onClick={() => setFilterType("All")}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors ${filterType === "All" ? "bg-slate-800 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
               >
@@ -2094,6 +2100,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                 return (
                   <button
                     key={type}
+                    data-menu-id={type}
                     onClick={() => setFilterType(type)}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors border ${filterType === type ? "bg-indigo-600 text-white border-indigo-600" : "bg-white border-slate-200 text-slate-500 hover:border-slate-300"}`}
                   >
@@ -2126,7 +2133,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                   </select>
                 </div>
               )}
-            </div>
+            </SmoothHorizontalMenu>
           </div>
         </div>
       </div>

@@ -7,6 +7,7 @@ import { db, loginWithGoogle } from "../services/firebase";
 import { APP_VERSION, APP_RELEASE_NAME } from "../version";
 import { ChangelogModal } from "./ChangelogModal";
 import { ShepherdAllocationManager } from "./ShepherdAllocationManager";
+import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import {
   Settings as SettingsIcon,
   Cloud,
@@ -1159,13 +1160,18 @@ const Settings: React.FC<SettingsProps> = ({
         </div>
 
         {/* Quick Horizontal Scroll Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+        <SmoothHorizontalMenu
+          storageKey="settings_mobile_tabs"
+          activeId={activeTab}
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1"
+        >
           {visibleSettingsTabs.map((tab) => {
             const Icon = tab.icon;
             const isSel = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                data-menu-id={tab.id}
                 onClick={() => {
                   setActiveTab(tab.id);
                   setIsMobileMenuOpen(false);
@@ -1180,7 +1186,7 @@ const Settings: React.FC<SettingsProps> = ({
               </button>
             );
           })}
-        </div>
+        </SmoothHorizontalMenu>
 
         {/* Mobile Accordion Dropdown */}
         {isMobileMenuOpen && (
@@ -2129,7 +2135,11 @@ const Settings: React.FC<SettingsProps> = ({
               {permTab === "INDIVIDUAL" && (
                 <div className="space-y-6">
                   {/* ROLE SELECTOR CAROUSEL / TABS */}
-                  <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+                  <SmoothHorizontalMenu
+                    storageKey="settings_role_tabs"
+                    activeId={selectedRoleForPerms}
+                    className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none"
+                  >
                     {ROLES_LIST.map((r) => {
                       const isSelected = selectedRoleForPerms === r.id;
                       const rolePerms = getRolePermissions(r.id);
@@ -2138,6 +2148,7 @@ const Settings: React.FC<SettingsProps> = ({
                       return (
                         <button
                           key={r.id}
+                          data-menu-id={r.id}
                           onClick={() => setSelectedRoleForPerms(r.id)}
                           className={`px-4 py-3 rounded-2xl text-left border transition-all shrink-0 min-w-[140px] flex flex-col gap-1 ${
                             isSelected
@@ -2154,7 +2165,7 @@ const Settings: React.FC<SettingsProps> = ({
                         </button>
                       );
                     })}
-                  </div>
+                  </SmoothHorizontalMenu>
 
                   {/* ACTIVE ROLE BANNER & QUICK ACTIONS */}
                   {(() => {

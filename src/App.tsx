@@ -46,6 +46,7 @@ import { matchesScope, getScopeDisplayLabel } from "./lib/teacherDivision";
 import { APP_VERSION } from "./version";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ModalPortal } from "./components/ModalPortal";
+import { SmoothHorizontalMenu } from "./components/SmoothHorizontalMenu";
 import { SUITE_APPS } from "./config/suiteApps";
 import {
   AppSuiteSwitcherButton,
@@ -839,6 +840,7 @@ const App: React.FC = () => {
     icon: React.ElementType;
   }) => (
     <button
+      data-menu-id={view}
       onClick={() => {
         setActiveSuiteApp("cm-app");
         setCurrentView(view);
@@ -872,6 +874,7 @@ const App: React.FC = () => {
     label: string;
   }) => (
     <button
+      data-menu-id={view}
       onClick={() => {
         setActiveSuiteApp("cm-app");
         setCurrentView(view);
@@ -1604,7 +1607,12 @@ const App: React.FC = () => {
         </div>
 
         {/* Mobile Bottom Navigation */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-40 px-2 py-1 pb-safe flex justify-start sm:justify-around items-center shadow-[0_-4px_20px_-5px_rgba(0,0,0,0.05)] overflow-x-auto gap-2 hide-scrollbar">
+        <SmoothHorizontalMenu
+          as="nav"
+          storageKey="mobile_bottom_nav"
+          activeId={currentView}
+          className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-40 px-2 py-1 pb-safe flex justify-start sm:justify-around items-center shadow-[0_-4px_20px_-5px_rgba(0,0,0,0.05)] overflow-x-auto gap-2 hide-scrollbar"
+        >
           {showDashboard && (
             <MobileNavItem
               view={View.DASHBOARD}
@@ -1653,7 +1661,7 @@ const App: React.FC = () => {
               label="Config"
             />
           )}
-        </nav>
+        </SmoothHorizontalMenu>
       </main>
 
       {/* Release Notes / Changelog Modal */}
