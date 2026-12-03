@@ -3,6 +3,8 @@ import { AppData, type Church, Member, MemberType, MemberStatus, isFnfMember, is
 import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel } from "../lib/teacherDivision";
 import { isSundayAttendance } from "../lib/dateUtils";
 import { ModalPortal } from "./ModalPortal";
+import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
+import { computeEnsembleForecast, AttendancePoint } from "../lib/forecastModel";
 import {
   AreaChart,
   Area,
@@ -1284,92 +1286,71 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
 
   const predictionModel = useMemo(() => {
     const today = new Date();
-    const sundayRecords = data.attendance.filter((r) => isSundayAttendance(r));
-    const sortedDates = [...new Set(sundayRecords.map(a => a.date))]
-      .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())
-      .filter(d => new Date(d) <= today);
-
-    const recent4Dates = sortedDates.slice(0, 4);
-    if (recent4Dates.length === 0) return null;
-
-    const relevantAttendance = sundayRecords.filter(a =>
-      effectiveChurch === "All" ? true : a.churchId === effectiveChurch
+    const sundayRecords = data.attendance.filter(
+      (r) =>
+        isSundayAttendance(r) &&
+        matchesScope(r, activeBranchId, data.settings?.organization, data.members) &&
+        (effectiveChurch === "All" ? true : r.churchId === effectiveChurch)
     );
 
-    const dateStats = recent4Dates.map(dateStr => {
-      const records = relevantAttendance.filter(a => a.date === dateStr);
-      let membersCount = 0;
-      let fnfCount = 0;
-      let visitorsCount = 0;
-      let teachersCount = 0;
+    // Filter dates respecting selectedYear for YTD, or trailing dates up to today
+    const allDatesAsc = [...new Set(sundayRecords.map((a) => a.date))]
+      .filter((d) => {
+        const dt = new Date(d);
+        if (isNaN(dt.getTime()) || dt > today) return false;
+        if (timeRange === "YTD") return dt.getFullYear() === selectedYear;
+        return true;
+      })
+      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
 
-      records.forEach(r => {
-        r.presentMemberIds.forEach(id => {
-          const m = data.members.find(mem => mem.id === id);
+    if (allDatesAsc.length === 0) return null;
+
+    const chronologicalPoints: AttendancePoint[] = allDatesAsc.map((dateStr) => {
+      const records = sundayRecords.filter((a) => a.date === dateStr);
+      let members = 0;
+      let fnf = 0;
+      let visitors = 0;
+      let teachers = 0;
+      const seenIds = new Set<string>();
+
+      records.forEach((r) => {
+        (r.presentMemberIds || []).forEach((id) => {
+          if (seenIds.has(id)) return;
+          seenIds.add(id);
+          const m = data.members.find((mem) => mem.id === id);
           if (m) {
-            const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
-            if (isTeacher) teachersCount++;
-            else if (isVisitorMember(m, data.settings)) visitorsCount++;
-            else if (isFnfMember(m, data.settings)) fnfCount++;
-            else membersCount++;
+            const isTeacher =
+              m.type === MemberType.TEACHER ||
+              ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+              (m.role && m.role !== "NONE");
+            if (isTeacher) teachers++;
+            else if (isVisitorMember(m, data.settings)) visitors++;
+            else if (isFnfMember(m, data.settings)) fnf++;
+            else members++;
           }
         });
       });
 
       return {
         dateStr,
-        membersCount,
-        fnfCount,
-        visitorsCount,
-        teachersCount,
-        total: membersCount + fnfCount + visitorsCount + teachersCount
+        members,
+        fnf,
+        visitors,
+        teachers,
+        total: members + fnf + visitors + teachers,
       };
     });
 
-    const latest2 = dateStats.slice(0, 2);
-    const latest4 = dateStats;
-
-    const avg2W = {
-      members: Math.round(latest2.reduce((acc, s) => acc + s.membersCount, 0) / (latest2.length || 1)),
-      fnf: Math.round(latest2.reduce((acc, s) => acc + s.fnfCount, 0) / (latest2.length || 1)),
-      visitors: Math.round(latest2.reduce((acc, s) => acc + s.visitorsCount, 0) / (latest2.length || 1)),
-      teachers: Math.round(latest2.reduce((acc, s) => acc + s.teachersCount, 0) / (latest2.length || 1)),
-    };
-
-    const avg1M = {
-      members: Math.round(latest4.reduce((acc, s) => acc + s.membersCount, 0) / (latest4.length || 1)),
-      fnf: Math.round(latest4.reduce((acc, s) => acc + s.fnfCount, 0) / (latest4.length || 1)),
-      visitors: Math.round(latest4.reduce((acc, s) => acc + s.visitorsCount, 0) / (latest4.length || 1)),
-      teachers: Math.round(latest4.reduce((acc, s) => acc + s.teachersCount, 0) / (latest4.length || 1)),
-    };
-
-    // Calculate targets: 5% growth over the highest of the two rolling averages
-    const calcTarget = (a: number, b: number) => Math.ceil(Math.max(a, b) * 1.05);
-    const membersTarget = calcTarget(avg2W.members, avg1M.members);
-    const fnfTarget = calcTarget(avg2W.fnf, avg1M.fnf);
-    const visitorsTarget = calcTarget(avg2W.visitors, avg1M.visitors);
-    const teachersTarget = Math.max(avg2W.teachers, avg1M.teachers); // Teachers don't need arbitrary growth
-
-    const target = {
-      members: membersTarget,
-      fnf: fnfTarget,
-      visitors: visitorsTarget,
-      teachers: teachersTarget,
-      total: membersTarget + fnfTarget + visitorsTarget + teachersTarget
-    };
-
-    const trend = target.total >= (dateStats[0]?.total || 0) ? "UP" : "DOWN";
-    const growthRate = dateStats[0]?.total ? ((target.total - dateStats[0].total) / dateStats[0].total) * 100 : 0;
-
-    return {
-      avg2W,
-      avg1M,
-      target,
-      trend,
-      growthRate,
-      baseCount: dateStats.length
-    };
-  }, [data.attendance, data.members, effectiveChurch, data.settings]);
+    return computeEnsembleForecast(chronologicalPoints, timeRange);
+  }, [
+    data.attendance,
+    data.members,
+    effectiveChurch,
+    data.settings,
+    activeBranchId,
+    timeRange,
+    selectedYear,
+  ]);
 
   return (
     <div className="space-y-6 pb-20 animate-in fade-in slide-in-from-bottom-4">
@@ -1436,17 +1417,22 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
           </div>
 
           {/* Period Selector */}
-          <div className="bg-slate-100 p-1 rounded-xl flex">
-            {(["2W", "1M", "3M", "YTD"] as TimeRange[]).map((range) => (
+          <SmoothHorizontalMenu
+            storageKey="analytics_period_tabs"
+            activeId={timeRange}
+            className="bg-slate-100 p-1 rounded-xl flex overflow-x-auto hide-scrollbar"
+          >
+            {(["2W", "1M", "3M", "YTD", "1Y"] as TimeRange[]).map((range) => (
               <button
                 key={range}
+                data-menu-id={range}
                 onClick={() => setTimeRange(range)}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${timeRange === range ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
+                className={`px-3 py-1 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${timeRange === range ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}
               >
                 {range}
               </button>
             ))}
-          </div>
+          </SmoothHorizontalMenu>
         </div>
       </div>
 
@@ -1462,72 +1448,130 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
         </div>
       )}
 
-      {/* PREDICTION WIDGET */}
+      {/* HIGHER-ORDER ENSEMBLE PREDICTION WIDGET */}
       {predictionModel && (
         <motion.div
+          key={`pred-${predictionModel.timeRange}-${effectiveChurch}`}
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-indigo-900 to-slate-900 rounded-3xl p-6 md:p-8 text-white shadow-xl relative overflow-hidden"
+          className="bg-gradient-to-br from-indigo-900 via-indigo-950 to-slate-900 rounded-3xl p-5 md:p-7 text-white shadow-xl relative overflow-hidden space-y-5"
         >
-          <div className="absolute top-0 right-0 p-8 opacity-10">
+          <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
             <Target size={160} />
           </div>
-          <div className="relative z-10 flex flex-col xl:flex-row gap-8 justify-between items-start xl:items-center">
-            <div className="max-w-lg">
-              <div className="flex items-center gap-2 mb-3">
-                <div className="px-3 py-1 bg-white/20 backdrop-blur-md rounded-full text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                  <Target size={12} className="text-amber-300" /> Attendance Targets
+
+          <div className="relative z-10 flex flex-col xl:flex-row gap-6 justify-between items-start xl:items-center">
+            <div className="max-w-xl space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="px-3 py-1 bg-white/15 backdrop-blur-md rounded-full text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                  <Sparkles size={12} className="text-amber-300" />
+                  <span>{predictionModel.periodLabel} Forecast</span>
                 </div>
-                <span className="text-xs font-medium text-indigo-200">Next Sunday Goal</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[10px] font-bold">
+                  {predictionModel.confidencePct}% Confidence
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-white/10 text-indigo-200 text-[10px] font-bold">
+                  {predictionModel.sampleCount} Sessions Analyzed
+                </span>
               </div>
-              <h3 className="text-3xl font-extrabold mb-2">
-                Target: {predictionModel.target.total} Attendees
-              </h3>
-              <p className="text-sm text-indigo-200 leading-relaxed">
-                Calculated based on the rolling average of your last 2 weeks and 1 month. The targets below represent a <strong className="text-emerald-400">5% growth goal</strong> over your highest recent average to encourage consistent outreach and retention.
+
+              <div className="flex flex-wrap items-baseline gap-3">
+                <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                  Predicted: {predictionModel.total.nextSunday} Attendees
+                </h3>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-white/10 text-indigo-100">
+                  Range: {predictionModel.total.low}–{predictionModel.total.high}
+                </span>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-400/20 text-amber-200 border border-amber-300/30">
+                  Goal: {predictionModel.total.target}
+                </span>
+              </div>
+
+              <p className="text-xs sm:text-sm text-indigo-200/90 leading-relaxed">
+                {predictionModel.modelName} calibrated to your <strong className="text-white">{predictionModel.timeRange}</strong> window ({predictionModel.horizonWeeks}-week horizon, avg{" "}
+                <strong className="text-white">{predictionModel.total.horizonAvg}</strong>/Sunday, momentum{" "}
+                <strong className={predictionModel.weeklySlope >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                  {predictionModel.weeklySlope >= 0 ? "+" : ""}
+                  {predictionModel.weeklySlope}/wk
+                </strong>
+                ).
               </p>
             </div>
+
             <div className="w-full xl:w-auto">
-              <div className="grid grid-cols-3 gap-4">
-                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 flex flex-col items-center">
+              <div className={`grid gap-3 ${!isFnfCombined(data.settings) ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3.5 border border-white/10 flex flex-col items-center">
                   <div className="text-[10px] font-bold text-indigo-200 uppercase tracking-wider mb-1">Members</div>
-                  <div className="text-2xl font-bold text-white mb-2">{predictionModel.target.members}</div>
-                  <div className="flex gap-2 text-[9px] text-indigo-300/80">
-                    <span title="2-Week Avg">2W: {predictionModel.avg2W.members}</span>
-                    <span title="1-Month Avg">1M: {predictionModel.avg1M.members}</span>
+                  <div className="text-2xl font-extrabold text-white">{predictionModel.members.nextSunday}</div>
+                  <div className="text-[10px] text-indigo-200/80 font-semibold mt-0.5">
+                    {predictionModel.members.low}–{predictionModel.members.high} • Goal {predictionModel.members.target}
                   </div>
                 </div>
                 {!isFnfCombined(data.settings) && (
-                  <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 flex flex-col items-center">
+                  <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3.5 border border-white/10 flex flex-col items-center">
                     <div className="text-[10px] font-bold text-cyan-200 uppercase tracking-wider mb-1">First Timers</div>
-                    <div className="text-2xl font-bold text-white mb-2">{predictionModel.target.visitors}</div>
-                    <div className="flex gap-2 text-[9px] text-cyan-200/80">
-                      <span title="2-Week Avg">2W: {predictionModel.avg2W.visitors}</span>
-                      <span title="1-Month Avg">1M: {predictionModel.avg1M.visitors}</span>
+                    <div className="text-2xl font-extrabold text-white">{predictionModel.visitors.nextSunday}</div>
+                    <div className="text-[10px] text-cyan-200/80 font-semibold mt-0.5">
+                      {predictionModel.visitors.low}–{predictionModel.visitors.high} • Goal {predictionModel.visitors.target}
                     </div>
                   </div>
                 )}
-                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 flex flex-col items-center">
-                  <div className="text-[10px] font-bold text-indigo-200 uppercase tracking-wider mb-1">
-                    FNFs
-                  </div>
-                  <div className="text-2xl font-bold text-white mb-2">{predictionModel.target.fnf}</div>
-                  <div className="flex gap-2 text-[9px] text-indigo-300/80">
-                    <span title="2-Week Avg">2W: {predictionModel.avg2W.fnf}</span>
-                    <span title="1-Month Avg">1M: {predictionModel.avg1M.fnf}</span>
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3.5 border border-white/10 flex flex-col items-center">
+                  <div className="text-[10px] font-bold text-indigo-200 uppercase tracking-wider mb-1">FNFs</div>
+                  <div className="text-2xl font-extrabold text-white">{predictionModel.fnf.nextSunday}</div>
+                  <div className="text-[10px] text-indigo-200/80 font-semibold mt-0.5">
+                    {predictionModel.fnf.low}–{predictionModel.fnf.high} • Goal {predictionModel.fnf.target}
                   </div>
                 </div>
-                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 flex flex-col items-center">
-                  <div className="text-[10px] font-bold text-indigo-200 uppercase tracking-wider mb-1">Shepherds</div>
-                  <div className="text-2xl font-bold text-emerald-300 mb-2">{predictionModel.target.teachers}</div>
-                  <div className="flex gap-2 text-[9px] text-indigo-300/80">
-                    <span title="2-Week Avg">2W: {predictionModel.avg2W.teachers}</span>
-                    <span title="1-Month Avg">1M: {predictionModel.avg1M.teachers}</span>
+                <div className="bg-white/10 backdrop-blur-md rounded-2xl p-3.5 border border-white/10 flex flex-col items-center">
+                  <div className="text-[10px] font-bold text-emerald-200 uppercase tracking-wider mb-1">Shepherds</div>
+                  <div className="text-2xl font-extrabold text-emerald-300">{predictionModel.teachers.nextSunday}</div>
+                  <div className="text-[10px] text-emerald-200/80 font-semibold mt-0.5">
+                    {predictionModel.teachers.low}–{predictionModel.teachers.high} • Avg {predictionModel.teachers.baselineAvg}
                   </div>
                 </div>
               </div>
             </div>
           </div>
+
+          {/* Multi-Week Forecast Trajectory Strip */}
+          {predictionModel.trajectory.length > 0 && (
+            <div className="relative z-10 pt-4 border-t border-white/10">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-200">
+                  Upcoming {predictionModel.horizonWeeks}-Sunday Forecast Trajectory
+                </span>
+                <span className="text-[10px] font-semibold text-indigo-300">
+                  {predictionModel.seasonalFactorApplied ? "Week-of-month seasonality active" : "Recency-weighted trend active"}
+                </span>
+              </div>
+              <SmoothHorizontalMenu
+                storageKey="analytics_forecast_trajectory"
+                className="flex gap-2 overflow-x-auto hide-scrollbar pb-1"
+              >
+                {predictionModel.trajectory.map((step) => (
+                  <div
+                    key={step.dateStr}
+                    className={`min-w-[92px] flex-1 rounded-2xl p-2.5 border text-center transition-all ${
+                      step.step === 1
+                        ? "bg-white/20 border-amber-300/40 shadow-sm"
+                        : "bg-white/5 border-white/10"
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold text-indigo-200 uppercase">
+                      {step.step === 1 ? "Next Sun" : step.label}
+                    </div>
+                    <div className="text-lg font-black text-white leading-tight mt-0.5">
+                      {step.predicted}
+                    </div>
+                    <div className="text-[9px] font-semibold text-indigo-300/90">
+                      {step.low}–{step.high}
+                    </div>
+                  </div>
+                ))}
+              </SmoothHorizontalMenu>
+            </div>
+          )}
         </motion.div>
       )}
 

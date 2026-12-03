@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.9.2";
-export const APP_RELEASE_NAME = "Smooth Sliding Horizontal Menus and Position Restoration";
+export const APP_VERSION = "1.10.0";
+export const APP_RELEASE_NAME = "Period-Aware Ensemble Forecasting Model";
 export const APP_BUILD_DATE = "2026-12-03";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.10.0",
+    date: "2026-12-03",
+    title: "Period-Aware Ensemble Forecasting Model",
+    badge: "Current Release",
+    changes: [
+      "Upgraded Analytics predictions to a period-adaptive ensemble model combining Holt Damped Double Exponential Smoothing, Exponentially Weighted Ridge Regression, and week-of-month seasonality with confidence scores, prediction ranges, and multi-Sunday trajectories across 2W, 1M, 3M, YTD, and 1Y windows.",
+    ],
+  },
+  {
     version: "1.9.2",
     date: "2026-12-03",
     title: "Smooth Sliding Horizontal Menus and Position Restoration",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Added SmoothHorizontalMenu across mobile navigation, Reports, Outreach, Attendance, People Hub, and Settings so horizontal menu bars remember their exact scroll position, gently center the selected option, and support smooth touch, drag-with-momentum, and wheel sliding.",
     ],
