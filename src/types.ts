@@ -3,6 +3,9 @@ export enum MemberType {
   FNF = "FNF",
   VISITOR = "Visitor", // Merged into FNF (retained as alias for DB/runtime backwards compatibility)
   TEACHER = "Teacher",
+  PASTOR = "Pastor",
+  REV = "Rev.",
+  BISHOP = "Bishop",
   HELPER = "Helper",
   VOLUNTEER = "Volunteer",
   NOT_MEMBER = "Not Member"
@@ -56,7 +59,15 @@ export const Role = {
   TEACHER: "TEACHER",
   VOLUNTEER: "VOLUNTEER",
 } as const;
-export type Role = "BRANCH_COORDINATOR" | "DIRECTORATE_HEAD" | "ZONAL_HEAD" | "ADMIN" | "SUPER_ADMIN" | "NONE" | "TEACHER" | "VOLUNTEER";
+export type Role =
+  | "BRANCH_COORDINATOR"
+  | "DIRECTORATE_HEAD"
+  | "ZONAL_HEAD"
+  | "ADMIN"
+  | "SUPER_ADMIN"
+  | "NONE"
+  | "TEACHER"
+  | "VOLUNTEER";
 export type ServiceType = "JOY" | "ENLARGEMENT" | "SPECIAL" | "CELL";
 export type NotificationType =
   | "TRANSFER_REQUEST"
@@ -173,6 +184,15 @@ export interface NotificationAlertConfig {
   promotionsAlertEnabled?: boolean;
 }
 
+export type PrefillPeriodUnit = "WEEKS" | "MONTHS" | "QUARTER" | "YEARLY";
+
+export interface SundayPrefillConfig {
+  enabled: boolean;
+  periodUnit: PrefillPeriodUnit;
+  periodCount: number;
+  minAppearances?: number;
+}
+
 export interface AppSettings {
   organization?: AppOrganization;
   churches?: any;
@@ -183,6 +203,7 @@ export interface AppSettings {
   attendanceCountMode?: "SUNDAY_ONLY" | "SUNDAY_AND_WEDNESDAY" | "ALL_DAYS";
   attendanceDays?: string[];
   showSundayAttendanceCountOnChildRecord?: boolean;
+  sundayPrefillConfig?: SundayPrefillConfig;
   notificationConfig?: NotificationAlertConfig;
 }
 

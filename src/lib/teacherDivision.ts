@@ -42,9 +42,82 @@ export const isBranchHead = (m: Member): boolean => {
   );
 };
 
+export const STAFF_MEMBER_TYPES: MemberType[] = [
+  MemberType.TEACHER,
+  MemberType.PASTOR,
+  MemberType.REV,
+  MemberType.BISHOP,
+  MemberType.HELPER,
+  MemberType.VOLUNTEER,
+];
+
+export const MINISTERIAL_TYPE_TITLES: Record<string, string> = {
+  [MemberType.PASTOR]: "Pastor",
+  [MemberType.REV]: "Rev.",
+  [MemberType.BISHOP]: "Bishop",
+  PASTOR: "Pastor",
+  REV: "Rev.",
+  BISHOP: "Bishop",
+};
+
+export const isMinisterialType = (type?: MemberType | string): boolean => {
+  if (!type) return false;
+  return type === MemberType.PASTOR || type === MemberType.REV || type === MemberType.BISHOP || type === "Pastor" || type === "Rev." || type === "Bishop";
+};
+
+export const stripMinisterialTitle = (name: string): string => {
+  return (name || "").trim().replace(/^(?:bishop|rev\.?|pastor)\s+/i, "").trim();
+};
+
+export const formatMemberDisplayName = (
+  member: { name?: string; type?: MemberType | string; role?: string } | null | undefined,
+): string => {
+  if (!member || !member.name) return "";
+  const rawName = member.name.trim();
+  const typeNorm = String(member.type || "").trim().toLowerCase();
+  let title = member.type ? MINISTERIAL_TYPE_TITLES[member.type] : undefined;
+  if (!title) {
+    if (typeNorm === "pastor") title = "Pastor";
+    else if (typeNorm === "rev" || typeNorm === "rev.") title = "Rev.";
+    else if (typeNorm === "bishop") title = "Bishop";
+  }
+  if (!title) return rawName;
+  const cleanBase = stripMinisterialTitle(rawName);
+  return `${title} ${cleanBase}`;
+};
+
+export const getRoleDisplayLabel = (role?: string): string => {
+  switch (role) {
+    case "SUPER_ADMIN":
+      return "Super Admin";
+    case "ADMIN":
+      return "Admin";
+    case "DIRECTORATE_HEAD":
+      return "Directorate Head";
+    case "ZONAL_HEAD":
+      return "Zonal Head";
+    case "BRANCH_COORDINATOR":
+      return "Branch Coord";
+    case "CMD_COORDINATOR":
+      return "CMD Coord";
+    case "EXTERNAL":
+      return "External";
+    case "VOLUNTEER":
+      return "Volunteer";
+    case "NONE":
+      return "None";
+    case "TEACHER":
+    default:
+      return "Shepherd";
+  }
+};
+
 export const isStaffOrTeacher = (m: Member): boolean => {
   const isTypeTeacher =
     m.type === MemberType.TEACHER ||
+    m.type === MemberType.PASTOR ||
+    m.type === MemberType.REV ||
+    m.type === MemberType.BISHOP ||
     m.type === MemberType.HELPER ||
     m.type === MemberType.VOLUNTEER;
   const isRoleTeacher = m.role && m.role !== "NONE";
@@ -189,13 +262,14 @@ export const getEligibleShepherdsForChurch = (
   church: string,
   allMembers: Member[],
   branchFilter?: string,
+  organization?: AppOrganization,
 ): Member[] => {
   const teachersInChurch = allMembers.filter((m) => {
     if (m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED) return false;
     const matchChurch =
       m.assignedChurch === church ||
       (m.assignedChurch === "All" && isStaffOrTeacher(m));
-    const matchBranch = matchesScope(m, branchFilter);
+    const matchBranch = matchesScope(m, branchFilter, organization);
     return matchChurch && matchBranch && isStaffOrTeacher(m);
   });
 
@@ -225,11 +299,12 @@ export const autoAllocateChildrenForChurch = (
   church: string,
   allMembers: Member[],
   branchFilter?: string,
+  organization?: AppOrganization,
 ): { updatedMembers: Member[]; assignments: TeacherAssignment[] } => {
-  const eligibleShepherds = getEligibleShepherdsForChurch(church, allMembers, branchFilter);
+  const eligibleShepherds = getEligibleShepherdsForChurch(church, allMembers, branchFilter, organization);
   const pureMembers = allMembers.filter((m) => {
     const matchChurch = m.assignedChurch === church;
-    const matchBranch = matchesScope(m, branchFilter);
+    const matchBranch = matchesScope(m, branchFilter, organization);
     return (
       matchChurch &&
       matchBranch &&
@@ -308,13 +383,14 @@ export const calculateChurchDivisions = (
   allMembers: Member[],
   targetChurches: string[] = ["UJ", "LJ", "K", "I", "N"],
   branchFilter?: string,
+  organization?: AppOrganization,
 ): Record<string, ChurchDivisionResult> => {
   const results: Record<string, ChurchDivisionResult> = {};
 
   for (const church of targetChurches) {
     const pureMembers = allMembers.filter((m) => {
       const matchChurch = m.assignedChurch === church;
-      const matchBranch = matchesScope(m, branchFilter);
+      const matchBranch = matchesScope(m, branchFilter, organization);
       return (
         matchChurch &&
         matchBranch &&
@@ -325,7 +401,7 @@ export const calculateChurchDivisions = (
       );
     }).sort((a, b) => a.name.localeCompare(b.name));
 
-    const eligibleTeachers = getEligibleShepherdsForChurch(church, allMembers, branchFilter);
+    const eligibleTeachers = getEligibleShepherdsForChurch(church, allMembers, branchFilter, organization);
     const totalMembers = pureMembers.length;
     const totalEligibleTeachers = eligibleTeachers.length;
 
@@ -334,7 +410,7 @@ export const calculateChurchDivisions = (
       const matchChurch =
         m.assignedChurch === church ||
         (m.assignedChurch === "All" && isStaffOrTeacher(m));
-      const matchBranch = matchesScope(m, branchFilter);
+      const matchBranch = matchesScope(m, branchFilter, organization);
       return matchChurch && matchBranch && isStaffOrTeacher(m) && !eligibleTeachers.some((et) => et.id === m.id);
     });
 
@@ -440,14 +516,14 @@ export const formatDivisionReportText = (
     text += `• Total Members: *${div.totalMembers}*\n`;
     text += `• Active Shepherds for Allocation: *${div.totalEligibleTeachers}*\n`;
     if (div.church === "UJ" && div.omittedTeachers.length > 0) {
-      const omittedNames = div.omittedTeachers.map((t) => t.name).join(", ");
+      const omittedNames = div.omittedTeachers.map((t) => formatMemberDisplayName(t)).join(", ");
       text += `• _(Branch Head omitted from division: ${omittedNames})_\n`;
     }
     text += `• Allocation Ratio: *~${div.membersPerTeacherAvg} members / shepherd* (Range: ${div.minMembersPerTeacher} - ${div.maxMembersPerTeacher})\n\n`;
 
     if (div.assignments.length > 0) {
       div.assignments.forEach((asg, idx) => {
-        text += `  👤 *${idx + 1}. ${asg.teacher.name}* (${asg.count} Members):\n`;
+        text += `  👤 *${idx + 1}. ${formatMemberDisplayName(asg.teacher)}* (${asg.count} Members):\n`;
         asg.members.forEach((m, mIdx) => {
           const phoneStr = m.parentPhone || m.phone ? ` - 📞 ${m.parentPhone || m.phone}` : "";
           text += `     ${mIdx + 1}. ${m.name}${phoneStr}\n`;
@@ -487,8 +563,8 @@ export const formatDivisionCSV = (
         rows.push(
           [
             clean(div.church),
-            clean(asg.teacher.name),
-            clean(asg.teacher.role || asg.teacher.type),
+            clean(formatMemberDisplayName(asg.teacher)),
+            clean(getRoleDisplayLabel(asg.teacher.role) || asg.teacher.type),
             clean(m.name),
             clean(m.gender || ""),
             clean(m.status),
@@ -524,9 +600,13 @@ export const formatDivisionCSV = (
   return rows.join("\n");
 };
 
+const normalizeScopeToken = (val?: string): string =>
+  (val || "").trim().toLowerCase().replace(/\s+hq$/i, "");
+
 /**
- * Robust hierarchy matching for filtering items (members, attendance, sessions, etc.)
- * by active branch or active zone.
+ * Strict hierarchy matching for filtering items (members, attendance, sessions, etc.)
+ * by active branch or active zone. Ensures empty zones and branches never leak records
+ * from other zones or branches.
  */
 export const matchesScope = (
   item: { branchId?: string; zoneId?: string; presentMemberIds?: string[] },
@@ -536,73 +616,181 @@ export const matchesScope = (
 ): boolean => {
   if (!activeBranchId || activeBranchId === "ALL") return true;
 
+  const zones = organization?.zones || [];
+  const allBranches = zones.flatMap((z) => z.branches || []);
+  const primaryZone = zones[0];
+  const primaryBranch = allBranches[0];
+
+  const isPrimaryBranchScope = (scopeId: string): boolean => {
+    if (scopeId === "Main" || scopeId === "branch-main") return true;
+    if (!primaryBranch) return false;
+    const normScope = normalizeScopeToken(scopeId);
+    return (
+      scopeId === primaryBranch.id ||
+      scopeId === primaryBranch.name ||
+      (normScope.length > 0 && normScope === normalizeScopeToken(primaryBranch.name))
+    );
+  };
+
   // 1. Zone Scope: e.g. "ZONE:zone-central"
   if (activeBranchId.startsWith("ZONE:")) {
-    const targetZoneId = activeBranchId.replace("ZONE:", "");
-    if (item.zoneId && item.zoneId === targetZoneId) return true;
-    const zone = organization?.zones?.find((z) => z.id === targetZoneId);
-    if (!zone) return true;
-    const branchIds = (zone.branches || []).flatMap((b) => [b.id, b.name].filter(Boolean) as string[]);
-    if (item.branchId && branchIds.includes(item.branchId)) return true;
-    return false;
+    const targetZoneId = activeBranchId.replace("ZONE:", "").trim();
+    const zone = zones.find(
+      (z) =>
+        z.id === targetZoneId ||
+        z.name.trim().toLowerCase() === targetZoneId.toLowerCase()
+    );
+    // Strict isolation: unknown or deleted zone shows no records
+    if (!zone) return false;
+
+    const zoneBranchTokens = new Set<string>();
+    (zone.branches || []).forEach((b) => {
+      if (b.id) zoneBranchTokens.add(b.id.trim().toLowerCase());
+      if (b.name) {
+        zoneBranchTokens.add(b.name.trim().toLowerCase());
+        const norm = normalizeScopeToken(b.name);
+        if (norm) zoneBranchTokens.add(norm);
+      }
+    });
+
+    if (item.zoneId) {
+      const zToken = item.zoneId.trim().toLowerCase();
+      if (zToken === zone.id.trim().toLowerCase() || zToken === zone.name.trim().toLowerCase()) {
+        return true;
+      }
+      // If item explicitly declares a different zone, reject unless its branch belongs here
+      if (!item.branchId) return false;
+    }
+
+    if (item.branchId) {
+      const bLower = item.branchId.trim().toLowerCase();
+      const bNorm = normalizeScopeToken(item.branchId);
+      return zoneBranchTokens.has(bLower) || (bNorm.length > 0 && zoneBranchTokens.has(bNorm));
+    }
+
+    // Attendance records without explicit branchId/zoneId: strictly verify via present members
+    if (item.presentMemberIds && Array.isArray(item.presentMemberIds)) {
+      if (allMembers && allMembers.length > 0 && item.presentMemberIds.length > 0) {
+        return item.presentMemberIds.some((id) => {
+          const m = allMembers.find((mem) => mem.id === id);
+          return m ? matchesScope(m, activeBranchId, organization) : false;
+        });
+      }
+      return Boolean(primaryZone && primaryZone.id === zone.id && item.presentMemberIds.length > 0 && !allMembers);
+    }
+
+    // Legacy untagged records belong strictly to the primary zone only
+    return Boolean(primaryZone && primaryZone.id === zone.id);
   }
 
   // 2. Branch Scope: activeBranchId is a specific branch ID or name
+  const resolvedBranch = allBranches.find(
+    (b) =>
+      b.id === activeBranchId ||
+      b.name.trim().toLowerCase() === activeBranchId.trim().toLowerCase() ||
+      (normalizeScopeToken(b.name).length > 0 &&
+        normalizeScopeToken(b.name) === normalizeScopeToken(activeBranchId))
+  );
+
   if (item.branchId) {
     if (item.branchId === activeBranchId) return true;
-    if (item.branchId.trim().toLowerCase() === activeBranchId.trim().toLowerCase()) return true;
+    const itemLower = item.branchId.trim().toLowerCase();
+    const activeLower = activeBranchId.trim().toLowerCase();
+    if (itemLower === activeLower) return true;
 
-    // Seamlessly match Thesaurus and Thesaurus HQ aliases
-    const itemNorm = item.branchId.trim().toLowerCase().replace(/\s+hq$/i, "");
-    const activeNorm = activeBranchId.trim().toLowerCase().replace(/\s+hq$/i, "");
-    if (itemNorm === activeNorm && itemNorm.length > 0) return true;
+    const itemNorm = normalizeScopeToken(item.branchId);
+    const activeNorm = normalizeScopeToken(activeBranchId);
+    if (itemNorm.length > 0 && itemNorm === activeNorm) return true;
 
-    // Cross-match branch ID with branch Name in organization
-    const branch = organization?.zones
-      ?.flatMap((z) => z.branches || [])
-      .find((b) => b.id === activeBranchId || b.name === activeBranchId);
-    if (branch) {
-      if (item.branchId === branch.id || item.branchId === branch.name) return true;
-      if (item.branchId.trim().toLowerCase() === branch.name.trim().toLowerCase()) return true;
-      const bNorm = branch.name.trim().toLowerCase().replace(/\s+hq$/i, "");
-      if (itemNorm === bNorm && itemNorm.length > 0) return true;
+    if (resolvedBranch) {
+      if (item.branchId === resolvedBranch.id || item.branchId === resolvedBranch.name) return true;
+      if (itemLower === resolvedBranch.name.trim().toLowerCase()) return true;
+      const bNorm = normalizeScopeToken(resolvedBranch.name);
+      if (itemNorm.length > 0 && itemNorm === bNorm) return true;
     }
     return false;
   }
 
-  // 3. Attendance Record or items with presentMemberIds:
-  // If item has presentMemberIds, check if any present member belongs to this branch
+  // 3. Attendance records without explicit branchId:
+  // Strictly check if any present member belongs to the active branch; never leak across branches
   if (item.presentMemberIds && Array.isArray(item.presentMemberIds)) {
-    if (allMembers && allMembers.length > 0 && item.presentMemberIds.length > 0) {
-      const hasBranchMember = item.presentMemberIds.some((id) => {
+    if (allMembers && allMembers.length > 0) {
+      if (item.presentMemberIds.length === 0) return false;
+      return item.presentMemberIds.some((id) => {
         const m = allMembers.find((mem) => mem.id === id);
-        return m && matchesScope(m, activeBranchId, organization);
+        return m ? matchesScope(m, activeBranchId, organization) : false;
       });
-      if (hasBranchMember) return true;
     }
-    // If no explicit branchId is set on the attendance record, allow it so coordinators can see it
-    return true;
+    return isPrimaryBranchScope(activeBranchId);
   }
 
-  // 4. If item has no branchId set (legacy record):
-  // Associate with the primary/main branch so legacy records are not lost
+  // 4. Legacy untagged items (no branchId): associate strictly with the primary branch only
+  if (item.zoneId) {
+    // If item has a zoneId, ensure this branch is inside that zone before considering it
+    const itemZone = zones.find(
+      (z) =>
+        z.id === item.zoneId ||
+        z.name.trim().toLowerCase() === item.zoneId!.trim().toLowerCase()
+    );
+    if (itemZone && resolvedBranch) {
+      const inZone = (itemZone.branches || []).some((b) => b.id === resolvedBranch.id);
+      if (!inZone) return false;
+    }
+  }
+
+  return isPrimaryBranchScope(activeBranchId);
+};
+
+/**
+ * Resolve the exact Branch name configured in Settings -> Organization Structure
+ */
+export const getBranchDisplayName = (
+  branchIdOrName: string | undefined,
+  organization?: AppOrganization
+): string => {
+  if (!branchIdOrName) return "";
+  const raw = branchIdOrName.trim();
+  const norm = normalizeScopeToken(raw);
   const allBranches = organization?.zones?.flatMap((z) => z.branches || []) || [];
-  const primaryBranch = allBranches[0];
-  if (
-    primaryBranch &&
-    (activeBranchId === primaryBranch.id ||
-      activeBranchId === primaryBranch.name ||
-      activeBranchId === "Main" ||
-      activeBranchId === "branch-main")
-  ) {
-    return true;
-  }
+  const found = allBranches.find(
+    (b) =>
+      b.id === raw ||
+      b.name.trim().toLowerCase() === raw.toLowerCase() ||
+      (norm.length > 0 && normalizeScopeToken(b.name) === norm)
+  );
+  return found ? found.name : raw;
+};
 
-  if (allBranches.length <= 1) {
-    return true;
+/**
+ * Resolve the exact Zone name configured in Settings -> Organization Structure
+ */
+export const getZoneDisplayName = (
+  zoneIdOrName: string | undefined,
+  organization?: AppOrganization,
+  fallbackBranchId?: string
+): string => {
+  const zones = organization?.zones || [];
+  if (zoneIdOrName) {
+    const raw = zoneIdOrName.trim().replace(/^ZONE:/i, "");
+    const found = zones.find(
+      (z) => z.id === raw || z.name.trim().toLowerCase() === raw.toLowerCase()
+    );
+    if (found) return found.name;
   }
-
-  return false;
+  if (fallbackBranchId) {
+    const bRaw = fallbackBranchId.trim();
+    const bNorm = normalizeScopeToken(bRaw);
+    const parentZone = zones.find((z) =>
+      (z.branches || []).some(
+        (b) =>
+          b.id === bRaw ||
+          b.name.trim().toLowerCase() === bRaw.toLowerCase() ||
+          (bNorm.length > 0 && normalizeScopeToken(b.name) === bNorm)
+      )
+    );
+    if (parentZone) return parentZone.name;
+  }
+  return zoneIdOrName ? zoneIdOrName.replace(/^ZONE:/i, "") : "";
 };
 
 /**
@@ -615,13 +803,10 @@ export const getScopeDisplayLabel = (
   if (!activeBranchId || activeBranchId === "ALL") return "All Zones and Branches";
   if (activeBranchId.startsWith("ZONE:")) {
     const targetZoneId = activeBranchId.replace("ZONE:", "");
-    const zone = organization?.zones?.find((z) => z.id === targetZoneId);
-    return zone ? `${zone.name} (All Branches)` : "Zone Scope";
+    const zoneName = getZoneDisplayName(targetZoneId, organization);
+    return zoneName ? `${zoneName} (All Branches)` : "Zone Scope";
   }
-  const branch = organization?.zones
-    ?.flatMap((z) => z.branches || [])
-    .find((b) => b.id === activeBranchId || b.name === activeBranchId);
-  if (branch) return branch.name;
-  if (/^thesaurus\s*hq$/i.test(activeBranchId.trim())) return "Thesaurus";
+  const branchName = getBranchDisplayName(activeBranchId, organization);
+  if (branchName) return branchName;
   return activeBranchId;
 };

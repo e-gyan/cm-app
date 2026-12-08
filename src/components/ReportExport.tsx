@@ -61,6 +61,7 @@ import {
   CHURCH_NAMES,
   matchesScope,
   getScopeDisplayLabel,
+  formatMemberDisplayName,
 } from "../lib/teacherDivision";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
@@ -191,7 +192,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
     branchCellRecords.forEach((r) => {
       (r.presentMemberIds || []).forEach((id) => {
         const mem = data.members.find((m) => m.id === id);
-        if (mem && (!mem.branchId || matchesScope(mem, activeBranchId || branchObj.id, data.settings?.organization))) {
+        if (mem && matchesScope(mem, activeBranchId || branchObj.id, data.settings?.organization)) {
           attendeeIds.add(id);
         }
       });
@@ -284,7 +285,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
   // Teachers mapped to churches for preacher selection
   const teachersByChurch = useMemo(() => {
     const isTeacher = (m: Member) =>
-      ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+      ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
       m.type === MemberType.TEACHER ||
       (m.role && m.role !== "NONE");
 
@@ -311,7 +312,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
   const autoNewMembersCount = useMemo(() => {
     if (!selectedDate) return 0;
     const isTeacher = (m: Member) =>
-      ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+      ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
       m.type === MemberType.TEACHER ||
       (m.role && m.role !== "NONE");
 
@@ -422,15 +423,18 @@ const ReportExport: React.FC<ReportExportProps> = ({
     allPresentIds.forEach((id) => {
       const mem = data.members.find((m) => m.id === id);
       if (mem) {
-        if (mem.branchId && !matchesScope(mem, activeBranchId || branchObj.id, data.settings?.organization)) {
+        if (!matchesScope(mem, activeBranchId || branchObj.id, data.settings?.organization)) {
           return;
         }
         presentMembersList.push(mem);
       }
     });
 
-    // Pastors: Zonal Head, Branch Coordinator, Directorate Head
+    // Pastors: Zonal Head, Branch Coordinator, Directorate Head, or Pastor / Rev. / Bishop category
     const isPastor = (m: Member) =>
+      m.type === MemberType.PASTOR ||
+      m.type === MemberType.REV ||
+      m.type === MemberType.BISHOP ||
       m.role === "BRANCH_COORDINATOR" ||
       m.role === "ZONAL_HEAD" ||
       m.role === "DIRECTORATE_HEAD" ||
@@ -439,7 +443,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
     // Shepherds: every other teacher within I, K, LJ, and UJ
     const isTeacher = (m: Member) =>
-      ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+      ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
       m.type === MemberType.TEACHER ||
       (m.role && m.role !== "NONE");
 
@@ -460,7 +464,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       recs.forEach((rec) => {
         (rec.presentMemberIds || []).forEach((id) => {
           const m = data.members.find((mem) => mem.id === id);
-          if (m && (!m.branchId || matchesScope(m, activeBranchId || branchObj.id, data.settings?.organization))) {
+          if (m && matchesScope(m, activeBranchId || branchObj.id, data.settings?.organization)) {
             if (!isPastor(m) && !isShepherd(m) && m.type === MemberType.MEMBER) {
               seen.add(id);
             }
@@ -640,7 +644,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       last5.forEach((r) => {
         const kids = r.presentMemberIds.filter((id) => {
           const m = data.members.find((mem) => mem.id === id);
-          return m && !["Teacher", "Helper", "Volunteer"].includes(m.type);
+          return m && !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type);
         }).length;
         totalAtt += kids;
       });
@@ -1011,7 +1015,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                   if (isVisitorMember(m, data.settings)) zoneFirstTimers++;
                   else if (isFnfMember(m, data.settings)) zoneFNFs++;
                   if (
-                    ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+                    ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
                     m.type === MemberType.TEACHER ||
                     (m.role && m.role !== "NONE")
                   ) {
@@ -1132,7 +1136,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                 if (isVisitorMember(m, data.settings)) branchFT++;
                 else if (isFnfMember(m, data.settings)) branchFT++;
                 if (
-                  ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+                  ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
                   m.type === MemberType.TEACHER ||
                   (m.role && m.role !== "NONE")
                 ) {
@@ -1343,14 +1347,14 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
       const teachers = presentMembers.filter(
         (m) =>
-          ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+          ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
           m.type === MemberType.TEACHER ||
           (m.role && m.role !== "NONE"),
       );
 
       const allChildren = presentMembers.filter(
         (m) =>
-          !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+          !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
           m.type !== MemberType.TEACHER &&
           (!m.role || m.role === "NONE"),
       );
@@ -1430,14 +1434,14 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
       const teachers = presentMembers.filter(
         (m) =>
-          ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+          ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
           m.type === MemberType.TEACHER ||
           (m.role && m.role !== "NONE"),
       );
 
       const allChildren = presentMembers.filter(
         (m) =>
-          !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+          !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
           m.type !== MemberType.TEACHER &&
           (!m.role || m.role === "NONE"),
       );
@@ -1667,7 +1671,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
               <p className="text-indigo-200 text-xs md:text-sm">
                 {isLeadershipViewer
                   ? "Balanced member allocation across active shepherds."
-                  : `Assigned members for ${currentUser.name} in ${shepherdOwnChurch} Church.`}
+                  : `Assigned members for ${formatMemberDisplayName(currentUser)} in ${shepherdOwnChurch} Church.`}
               </p>
             </div>
             {isLeadershipViewer && (
@@ -1746,7 +1750,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                         <Award size={12} />
                         Branch Head omitted from division:{" "}
                         <span className="font-bold">
-                          {div.omittedTeachers.map((t) => t.name).join(", ")}
+                          {div.omittedTeachers.map((t) => formatMemberDisplayName(t)).join(", ")}
                         </span>
                       </p>
                     )}
@@ -1807,7 +1811,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                                 </div>
                                 <div>
                                   <div className="font-extrabold text-slate-800 text-sm">
-                                    {idx + 1}. {asg.teacher.name}
+                                    {idx + 1}. {formatMemberDisplayName(asg.teacher)}
                                   </div>
                                   <div className="text-[10px] text-slate-400 font-semibold uppercase">
                                     {asg.teacher.role || asg.teacher.type}
@@ -2101,7 +2105,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
     (data.members || []).forEach((m) => {
       if (
-        ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+        ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
         m.type === MemberType.TEACHER ||
         (m.role && m.role !== "NONE")
       ) {
@@ -2229,7 +2233,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
     (data.members || []).forEach((m) => {
       if (m.type !== MemberType.MEMBER) return;
       if (
-        ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+        ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
         (m.role && m.role !== "NONE")
       ) {
         return;
@@ -2735,7 +2739,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
     const scopedChildren = scopedMembers.filter(
       (m) =>
-        !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+        !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
         m.type !== MemberType.TEACHER &&
         (!m.role || m.role === "NONE")
     );
@@ -2780,13 +2784,13 @@ const ReportExport: React.FC<ReportExportProps> = ({
     const presentMembersAll = (data.members || []).filter((m) => presentIds.has(m.id));
     const presentShepherds = presentMembersAll.filter(
       (m) =>
-        ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+        ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
         m.type === MemberType.TEACHER ||
         (m.role && m.role !== "NONE")
     );
     const presentChildren = presentMembersAll.filter(
       (m) =>
-        !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+        !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
         m.type !== MemberType.TEACHER &&
         (!m.role || m.role === "NONE")
     );
@@ -3079,7 +3083,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       } else {
         snap.presentShepherds.forEach((s, i) => {
           const freq = snap.presentCountByMember.get(s.id) || 1;
-          out += `${i + 1}. ${s.name} [${s.assignedChurch || "CM"}]${isMultiSession ? ` (${freq}x)` : ""}\n`;
+          out += `${i + 1}. ${formatMemberDisplayName(s)} [${s.assignedChurch || "CM"}]${isMultiSession ? ` (${freq}x)` : ""}\n`;
         });
         out += `\n`;
       }
@@ -3194,7 +3198,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
         out += `• ${ch}: ${div.totalMembers} members / ${div.totalEligibleTeachers} shepherds (~${div.membersPerTeacherAvg} each)\n`;
         if (isDetailed && div.assignments.length > 0) {
           div.assignments.forEach((asg, idx) => {
-            out += `   ${idx + 1}. ${asg.teacher.name} — ${asg.count} assigned\n`;
+            out += `   ${idx + 1}. ${formatMemberDisplayName(asg.teacher)} — ${asg.count} assigned\n`;
           });
         }
       });
@@ -3833,7 +3837,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                                 >
                                   <option value="">-- Select Preacher / Shepherd --</option>
                                   {teachers.map((t) => (
-                                    <option key={t.id} value={t.name}>{t.name}</option>
+                                    <option key={t.id} value={formatMemberDisplayName(t)}>{formatMemberDisplayName(t)}</option>
                                   ))}
                                   <option value="__CUSTOM__">Other (Type Name)...</option>
                                 </select>
@@ -3882,7 +3886,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                                 >
                                   <option value="">-- Select Preacher / Shepherd --</option>
                                   {teachers.map((t) => (
-                                    <option key={t.id} value={t.name}>{t.name}</option>
+                                    <option key={t.id} value={formatMemberDisplayName(t)}>{formatMemberDisplayName(t)}</option>
                                   ))}
                                   <option value="__CUSTOM__">Other (Type Name)...</option>
                                 </select>
@@ -3931,7 +3935,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                                 >
                                   <option value="">-- Select Preacher / Shepherd --</option>
                                   {teachers.map((t) => (
-                                    <option key={t.id} value={t.name}>{t.name}</option>
+                                    <option key={t.id} value={formatMemberDisplayName(t)}>{formatMemberDisplayName(t)}</option>
                                   ))}
                                   <option value="__CUSTOM__">Other (Type Name)...</option>
                                 </select>
@@ -3980,7 +3984,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                                 >
                                   <option value="">-- Select Preacher / Shepherd --</option>
                                   {teachers.map((t) => (
-                                    <option key={t.id} value={t.name}>{t.name}</option>
+                                    <option key={t.id} value={formatMemberDisplayName(t)}>{formatMemberDisplayName(t)}</option>
                                   ))}
                                   <option value="__CUSTOM__">Other (Type Name)...</option>
                                 </select>
@@ -4308,12 +4312,12 @@ function AnnualViewTab({ selectedDate, data, activeChurch, CHURCH_NAMES }: any) 
 
               const teachers = presentMembers.filter(
                 (m: any) =>
-                  ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+                  ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
                   m.type === "Teacher"
               );
               const allChildren = presentMembers.filter(
                 (m: any) =>
-                  !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+                  !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
                   m.type !== "Teacher"
               );
 

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
   AppData,
   Member,
@@ -25,6 +26,7 @@ import {
   Home,
   HelpCircle,
   AlertCircle,
+  AlertTriangle,
   Activity,
   Briefcase,
   ChevronDown,
@@ -57,7 +59,19 @@ import {
 import { updateMember, addMember, deleteMember, bulkArchiveMembers, bulkDeleteMembers, computeChildYearlyAttendance } from "../services/storageService";
 import { uploadMemberPhoto } from "../services/firebase";
 import { sanitizeInput } from "../services/securityService";
-import { matchesScope, getScopeDisplayLabel, setHookedTeacherId, isStaffOrTeacher } from "../lib/teacherDivision";
+import {
+  matchesScope,
+  getScopeDisplayLabel,
+  getBranchDisplayName,
+  getZoneDisplayName,
+  setHookedTeacherId,
+  isStaffOrTeacher,
+  formatMemberDisplayName,
+  getRoleDisplayLabel,
+  stripMinisterialTitle,
+  isMinisterialType,
+  STAFF_MEMBER_TYPES,
+} from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
 import { PhotoStudioModal } from "./PhotoStudioModal";
 import { ModalPortal } from "./ModalPortal";
@@ -125,6 +139,40 @@ const MembersList: React.FC<MembersListProps> = ({
   >(() => (sessionStorage.getItem("members_sortOrder") as any) || "A-Z");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedShepherdFilter, setSelectedShepherdFilter] = useState<string>("ALL");
+  const [showIncompleteOnly, setShowIncompleteOnly] = useState<boolean>(false);
+
+  const getMissingChildFields = (m: Member): string[] => {
+    if (isStaffOrTeacher(m)) return [];
+    if (m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED) return [];
+    const missing: string[] = [];
+    if (!m.birthDate || !m.birthDate.trim()) missing.push("DOB");
+    if ((!m.parentPhone || !m.parentPhone.trim()) && (!m.phone || !m.phone.trim())) {
+      missing.push("Parent Contact");
+    }
+    if (!m.gender || !m.gender.trim()) missing.push("Gender");
+    return missing;
+  };
+
+  const incompleteChildStats = useMemo(() => {
+    let total = 0;
+    let missingDob = 0;
+    let missingContact = 0;
+    let missingGender = 0;
+    data.members.forEach((m) => {
+      if (!matchesScope(m, activeBranchId, data.settings?.organization)) return;
+      if (isStaffOrTeacher(m)) return;
+      if (m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED) return;
+      if (activeChurch !== "All" && activeChurch !== "CM" && m.assignedChurch !== activeChurch) return;
+      const missing = getMissingChildFields(m);
+      if (missing.length > 0) {
+        total++;
+        if (missing.includes("DOB")) missingDob++;
+        if (missing.includes("Parent Contact")) missingContact++;
+        if (missing.includes("Gender")) missingGender++;
+      }
+    });
+    return { total, missingDob, missingContact, missingGender };
+  }, [data.members, activeBranchId, activeChurch, data.settings?.organization]);
 
   const currentChurchScope =
     churchFilter !== "All"
@@ -435,6 +483,9 @@ const MembersList: React.FC<MembersListProps> = ({
         const updates: Partial<Member> = {};
         if (bulkModifyRole) {
           updates.type = bulkModifyRole as MemberType;
+          if (isMinisterialType(bulkModifyRole)) {
+            updates.name = stripMinisterialTitle(m.name);
+          }
         }
         if (bulkModifyStatus) {
           updates.status = bulkModifyStatus as MemberStatus;
@@ -457,8 +508,11 @@ const MembersList: React.FC<MembersListProps> = ({
   const handleSave = async () => {
     if (!formData.name) return;
 
-    // Sanitize inputs
-    const cleanName = sanitizeInput(formData.name);
+    // Sanitize inputs (store plain name without ministerial title so login stays title-free)
+    const rawCleanName = sanitizeInput(formData.name);
+    const cleanName = isMinisterialType(formData.type)
+      ? stripMinisterialTitle(rawCleanName)
+      : rawCleanName;
 
     if (editingId) {
       // UPDATE EXISTING
@@ -527,7 +581,6 @@ const MembersList: React.FC<MembersListProps> = ({
       const assignedShepherd = (formData as any).assignedTeacherId || undefined;
       const newMember: Member = {
         id: mId,
-        name: cleanName,
         type: formData.type || MemberType.MEMBER,
         assignedChurch: formData.assignedChurch || (activeChurch === "CM" ? "UJ" : (activeChurch as Church)),
         churchId: formData.assignedChurch || (activeChurch === "CM" ? "UJ" : activeChurch),
@@ -537,6 +590,7 @@ const MembersList: React.FC<MembersListProps> = ({
         joinedDate: new Date().toISOString(),
         addedAt: Date.now(),
         ...formData,
+        name: cleanName,
         assignedTeacherId: assignedShepherd,
       } as Member;
 
@@ -613,7 +667,8 @@ const MembersList: React.FC<MembersListProps> = ({
   const confirmTransfer = async () => {
     if (!transferMember) return;
 
-    const isArchiving = (transferTarget as string) === "ARCHIVED";
+    const isTeensTransfer = (transferTarget as string) === "Teens";
+    const isArchiving = (transferTarget as string) === "ARCHIVED" || isTeensTransfer;
     const targetChurch = isArchiving ? transferMember.assignedChurch : (transferTarget as Church);
     const targetBranch = transferBranchTarget.trim();
     const targetZone = transferZoneTarget.trim();
@@ -622,7 +677,7 @@ const MembersList: React.FC<MembersListProps> = ({
     const branchChanged = targetBranch !== (transferMember.branchId || "");
     const archivingChanged = isArchiving && transferMember.status !== MemberStatus.ARCHIVED;
 
-    if (!churchChanged && !branchChanged && !archivingChanged) {
+    if (!churchChanged && !branchChanged && !archivingChanged && !isTeensTransfer) {
       setTransferMember(null);
       setTransferTarget("");
       setTransferBranchTarget("");
@@ -633,7 +688,7 @@ const MembersList: React.FC<MembersListProps> = ({
     const promotion: PromotionRecord = {
       date: new Date().toISOString(),
       fromChurch: transferMember.assignedChurch,
-      toChurch: targetChurch,
+      toChurch: isTeensTransfer ? "Teens" : targetChurch,
     };
 
     const updatedMember: Member = {
@@ -641,15 +696,19 @@ const MembersList: React.FC<MembersListProps> = ({
       assignedChurch: targetChurch,
       branchId: targetBranch || undefined,
       zoneId: targetZone || undefined,
+      assignedTeacherId: isTeensTransfer ? undefined : transferMember.assignedTeacherId,
       status: isArchiving ? MemberStatus.ARCHIVED : transferMember.status,
       promotionHistory: [
         ...(transferMember.promotionHistory || []),
         promotion,
       ],
     };
+    if (isTeensTransfer) {
+      setHookedTeacherId(updatedMember, undefined);
+    }
 
     const mId = transferMember.id;
-    const memberName = transferMember.name;
+    const memberName = formatMemberDisplayName(transferMember);
     setTransferMember(null);
     setTransferTarget("");
     setTransferBranchTarget("");
@@ -660,7 +719,9 @@ const MembersList: React.FC<MembersListProps> = ({
     });
 
     const destinationParts = [];
-    if (churchChanged || isArchiving) {
+    if (isTeensTransfer) {
+      destinationParts.push("Teens Church (Archived)");
+    } else if (churchChanged || isArchiving) {
       destinationParts.push(
         isArchiving
           ? "Archived"
@@ -676,7 +737,7 @@ const MembersList: React.FC<MembersListProps> = ({
       );
     }
     if (branchChanged && targetBranch) {
-      destinationParts.push(`Branch: ${targetBranch}`);
+      destinationParts.push(`Branch: ${getBranchDisplayName(targetBranch, data.settings?.organization)}`);
     }
 
     setToastMessage({
@@ -1173,8 +1234,8 @@ const MembersList: React.FC<MembersListProps> = ({
                           <div className="flex items-center gap-3">
                             <MemberAvatar member={member} size="sm" />
                             <div>
-                              <div className="font-semibold text-gray-900 flex items-center gap-2">
-                                {member.name}
+                              <div className="font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
+                                {formatMemberDisplayName(member)}
                                 {member.gender && (
                                   <span className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${member.gender === 'MALE' ? 'bg-blue-50 text-blue-600 border border-blue-100' : 'bg-pink-50 text-pink-600 border border-pink-100'}`}>
                                     {member.gender.charAt(0)}
@@ -1186,6 +1247,25 @@ const MembersList: React.FC<MembersListProps> = ({
                                   </span>
                                 )}
                               </div>
+                              {!isTeacherSection && (() => {
+                                const missing = getMissingChildFields(member);
+                                if (missing.length === 0) return null;
+                                return (
+                                  <div className="flex items-center gap-1 flex-wrap mt-1">
+                                    {missing.map((field) => (
+                                      <button
+                                        key={field}
+                                        type="button"
+                                        onClick={() => canManage && openEditModal(member)}
+                                        className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 transition-colors"
+                                        title={`Click to add ${field}`}
+                                      >
+                                        Missing {field}
+                                      </button>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                               {bdayWeek && (
                                 <div className="flex items-center gap-1 text-[10px] uppercase font-bold text-pink-600 mt-0.5 animate-pulse">
                                   <PartyPopper size={12} /> Birthday Week!
@@ -1217,10 +1297,10 @@ const MembersList: React.FC<MembersListProps> = ({
                                             type="button"
                                             onClick={() => openEditModal(member)}
                                             className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded transition-colors"
-                                            title={`Assigned to ${shepherd.name}, who is currently ${shepherd.status.toLowerCase()}. Click to reassign.`}
+                                            title={`Assigned to ${formatMemberDisplayName(shepherd)}, who is currently ${shepherd.status.toLowerCase()}. Click to reassign.`}
                                           >
                                             <AlertCircle size={9} />
-                                            <span>Former: {shepherd.name} (Inactive)</span>
+                                            <span>Former: {formatMemberDisplayName(shepherd)} (Inactive)</span>
                                           </button>
                                         );
                                       }
@@ -1229,10 +1309,10 @@ const MembersList: React.FC<MembersListProps> = ({
                                           type="button"
                                           onClick={() => setSelectedShepherdFilter(shepherd.id)}
                                           className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-100 px-1.5 py-0.5 rounded transition-colors cursor-pointer"
-                                          title={`Assigned Shepherd: ${shepherd.name}. Click to view cohort.`}
+                                          title={`Assigned Shepherd: ${formatMemberDisplayName(shepherd)}. Click to view cohort.`}
                                         >
                                           <UserCheck size={9} />
-                                          <span>Shepherd: {shepherd.name}</span>
+                                          <span>Shepherd: {formatMemberDisplayName(shepherd)}</span>
                                         </button>
                                       );
                                     }
@@ -1288,13 +1368,13 @@ const MembersList: React.FC<MembersListProps> = ({
                           <td className="px-6 py-4">
                             <div className="flex flex-col gap-1">
                               {member.branchId && (
-                                <span className="text-[10px] font-bold text-slate-500 truncate max-w-[120px]">
-                                  B: {member.branchId}
+                                <span className="text-[10px] font-bold text-slate-500 truncate max-w-[140px]" title={getBranchDisplayName(member.branchId, data.settings?.organization)}>
+                                  B: {getBranchDisplayName(member.branchId, data.settings?.organization)}
                                 </span>
                               )}
-                              {member.zoneId && (
-                                <span className="text-[10px] font-bold text-slate-400 truncate max-w-[120px]">
-                                  Z: {member.zoneId}
+                              {(member.zoneId || member.branchId) && getZoneDisplayName(member.zoneId, data.settings?.organization, member.branchId) && (
+                                <span className="text-[10px] font-bold text-slate-400 truncate max-w-[140px]" title={getZoneDisplayName(member.zoneId, data.settings?.organization, member.branchId)}>
+                                  Z: {getZoneDisplayName(member.zoneId, data.settings?.organization, member.branchId)}
                                 </span>
                               )}
                               {!member.branchId && !member.zoneId && (
@@ -1335,14 +1415,7 @@ const MembersList: React.FC<MembersListProps> = ({
                                 {member.role !== "NONE" &&
                                   member.isAccessActive ? (
                                   <span className="flex items-center gap-1 text-xs bg-green-50 text-green-700 px-2 py-1 rounded border border-green-100 font-medium">
-                                    <Key size={12} />{" "}
-                                    {member.role === "SUPER_ADMIN" ? "Super Admin" :
-                                      member.role === "ZONAL_HEAD" ? "Zonal Head" :
-                                        member.role === "BRANCH_COORDINATOR" ? "Branch Coord" :
-                                          member.role === "CMD_COORDINATOR" ? "CMD Coord" :
-                                            member.role === "EXTERNAL" ? "External" :
-                                              member.role === "ADMIN" ? "Admin" :
-                                                "Shepherd"}
+                                    <Key size={12} /> {getRoleDisplayLabel(member.role)}
                                   </span>
                                 ) : (
                                   <span className="flex items-center gap-1 text-xs bg-gray-50 text-gray-400 px-2 py-1 rounded border border-gray-100">
@@ -1463,20 +1536,64 @@ const MembersList: React.FC<MembersListProps> = ({
 
             {/* MOBILE CARD VIEW */}
             <div className="md:hidden p-2 space-y-3">
+              {canManage && members.length > 0 && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200/80 rounded-xl">
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allSectionSelected}
+                      onChange={() => toggleSelectAll(members)}
+                      className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <span className="text-xs font-bold text-slate-700">
+                      {allSectionSelected ? "Deselect All" : `Select All (${members.length})`}
+                    </span>
+                  </label>
+                  {selectedIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds(new Set())}
+                      className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200/70"
+                    >
+                      Clear ({selectedIds.size})
+                    </button>
+                  )}
+                </div>
+              )}
+
               {members.map((member: Member) => {
                 const promoStatus = getPromotionStatus(member.assignedChurch as Church, member.birthDate);
                 const bdayWeek = isBirthdayThisWeek(member.birthDate);
+                const isSelected = selectedIds.has(member.id);
                 return (
                   <div
                     key={member.id}
-                    className="p-4 rounded-2xl border shadow-sm bg-white border-gray-100"
+                    className={`p-4 rounded-2xl border shadow-sm transition-all ${
+                      isSelected
+                        ? "bg-indigo-50/60 border-indigo-300 ring-1 ring-indigo-200"
+                        : "bg-white border-gray-100"
+                    }`}
                   >
                     <div className="flex flex-col">
                       <div className="flex items-start gap-3 w-full">
+                        {canManage && (
+                          <label
+                            className="flex items-center justify-center pt-1.5 pr-0.5 cursor-pointer shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelection(member.id)}
+                              className="w-5 h-5 rounded-md border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                              aria-label={`Select ${member.name}`}
+                            />
+                          </label>
+                        )}
                         <MemberAvatar member={member} size="md" className="mt-0.5 shrink-0" />
                         <div className="flex-1 min-w-0">
                           <h4 className="font-bold text-gray-900 text-lg flex flex-wrap gap-2 items-center break-words">
-                            {member.name}
+                            {formatMemberDisplayName(member)}
                             {member.gender && (
                               <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${member.gender === 'MALE' ? 'bg-blue-50 text-blue-600 border border-blue-100' : 'bg-pink-50 text-pink-600 border border-pink-100'}`}>
                                 {member.gender.charAt(0)}
@@ -1511,14 +1628,24 @@ const MembersList: React.FC<MembersListProps> = ({
                                 {(member.type as string) === "Teacher" || member.type === MemberType.TEACHER ? "Shepherd" : member.type}
                               </span>
                             )}
+                            {!isTeacherSection && getMissingChildFields(member).map((field) => (
+                              <button
+                                key={field}
+                                type="button"
+                                onClick={() => canManage && openEditModal(member)}
+                                className="text-[11px] px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 font-bold"
+                              >
+                                Missing {field}
+                              </button>
+                            ))}
                             {isAdmin && member.branchId && (
                               <span className="text-xs px-2 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200 font-medium">
-                                {member.branchId}
+                                {getBranchDisplayName(member.branchId, data.settings?.organization)}
                               </span>
                             )}
-                            {isAdmin && member.zoneId && (
+                            {isAdmin && (member.zoneId || member.branchId) && getZoneDisplayName(member.zoneId, data.settings?.organization, member.branchId) && (
                               <span className="text-xs px-2 py-1 rounded-md bg-slate-100 text-slate-600 border border-slate-200 font-medium">
-                                {member.zoneId}
+                                {getZoneDisplayName(member.zoneId, data.settings?.organization, member.branchId)}
                               </span>
                             )}
                             {member.birthDate && (
@@ -1561,9 +1688,9 @@ const MembersList: React.FC<MembersListProps> = ({
                                           type="button"
                                           onClick={() => openEditModal(member)}
                                           className="text-xs px-2 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-bold flex items-center gap-1 transition-colors"
-                                          title={`Assigned to ${shepherd.name} (${shepherd.status.toLowerCase()}). Click to reassign.`}
+                                          title={`Assigned to ${formatMemberDisplayName(shepherd)} (${shepherd.status.toLowerCase()}). Click to reassign.`}
                                         >
-                                          <AlertCircle size={11} /> Former: {shepherd.name} (Inactive)
+                                          <AlertCircle size={11} /> Former: {formatMemberDisplayName(shepherd)} (Inactive)
                                         </button>
                                       );
                                     }
@@ -1572,9 +1699,9 @@ const MembersList: React.FC<MembersListProps> = ({
                                         type="button"
                                         onClick={() => setSelectedShepherdFilter(shepherd.id)}
                                         className="text-xs px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-100 font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                                        title={`Assigned Shepherd: ${shepherd.name}. Click to view cohort.`}
+                                        title={`Assigned Shepherd: ${formatMemberDisplayName(shepherd)}. Click to view cohort.`}
                                       >
-                                        <UserCheck size={11} /> Shepherd: {shepherd.name}
+                                        <UserCheck size={11} /> Shepherd: {formatMemberDisplayName(shepherd)}
                                       </button>
                                     );
                                   }
@@ -1780,11 +1907,7 @@ const MembersList: React.FC<MembersListProps> = ({
       });
     }
 
-    const teacherTypes = [
-      MemberType.TEACHER,
-      MemberType.HELPER,
-      MemberType.VOLUNTEER,
-    ];
+    const teacherTypes = STAFF_MEMBER_TYPES;
 
     if (hubTab === "TEACHERS") {
       baseList = baseList.filter((m) => teacherTypes.includes(m.type));
@@ -1796,6 +1919,9 @@ const MembersList: React.FC<MembersListProps> = ({
         } else {
           baseList = baseList.filter((m) => m.assignedTeacherId === selectedShepherdFilter);
         }
+      }
+      if (showIncompleteOnly) {
+        baseList = baseList.filter((m) => getMissingChildFields(m).length > 0);
       }
     }
 
@@ -2070,7 +2196,16 @@ const MembersList: React.FC<MembersListProps> = ({
         if (filter === MemberType.VISITOR) return isVisitorMember(m, data.settings);
         return m.type === filter;
       });
-      const title = filter === MemberType.FNF ? "FNFs" : filter === MemberType.VISITOR ? "First Timers" : `${filter}s`;
+      const title =
+        filter === MemberType.FNF
+          ? "FNFs"
+          : filter === MemberType.VISITOR
+            ? "First Timers"
+            : filter === MemberType.TEACHER
+              ? "Shepherds"
+              : filter === MemberType.REV
+                ? "Reverends"
+                : `${filter}s`;
       if (membersToShow.length === 0) {
         return renderEmptyState(title);
       }
@@ -2092,29 +2227,11 @@ const MembersList: React.FC<MembersListProps> = ({
       return (
         <div className="space-y-4">
           {renderMemberTableSection({
-            title: "Shepherds",
-            members: membersToShow.filter((m) => m.type === MemberType.TEACHER),
+            title: "All Active Shepherds",
+            members: membersToShow,
             icon: GraduationCap,
             colorClass: "text-purple-600",
             badgeClass: "bg-purple-100 text-purple-700",
-            isTeacherSection: true,
-          })}
-          {renderMemberTableSection({
-            title: "Helpers",
-            members: membersToShow.filter((m) => m.type === MemberType.HELPER),
-            icon: Heart,
-            colorClass: "text-pink-600",
-            badgeClass: "bg-pink-100 text-pink-700",
-            isTeacherSection: true,
-          })}
-          {renderMemberTableSection({
-            title: "Volunteers",
-            members: membersToShow.filter(
-              (m) => m.type === MemberType.VOLUNTEER,
-            ),
-            icon: Hand,
-            colorClass: "text-orange-600",
-            badgeClass: "bg-orange-100 text-orange-700",
             isTeacherSection: true,
           })}
         </div>
@@ -2171,7 +2288,7 @@ const MembersList: React.FC<MembersListProps> = ({
 
   const getCreationRoleOptions = () => {
     if (hubTab === "TEACHERS") {
-      return [MemberType.TEACHER, MemberType.HELPER, MemberType.VOLUNTEER];
+      return STAFF_MEMBER_TYPES;
     } else {
       if (isFnfCombined(data.settings)) {
         return [
@@ -2434,7 +2551,7 @@ const MembersList: React.FC<MembersListProps> = ({
                   )
                   .map((shepherd) => (
                     <option key={shepherd.id} value={shepherd.id}>
-                      {shepherd.name} ({shepherd.assignedChurch || "All"}{shepherd.branchId ? ` · ${shepherd.branchId}` : ""})
+                      {formatMemberDisplayName(shepherd)} ({shepherd.assignedChurch || "All"}{shepherd.branchId ? ` · ${getBranchDisplayName(shepherd.branchId, data.settings?.organization)}` : ""})
                     </option>
                   ))}
               </select>
@@ -2962,6 +3079,40 @@ const MembersList: React.FC<MembersListProps> = ({
           </div>
         </div>
 
+        {/* Incomplete Child Profile Alert Bar */}
+        {hubTab === "MEMBERS" && incompleteChildStats.total > 0 && (
+          <div className="bg-amber-50/80 border border-amber-200/80 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle size={16} />
+              </div>
+              <div className="text-xs text-amber-950 font-medium">
+                <span className="font-extrabold text-amber-900">
+                  {incompleteChildStats.total} {incompleteChildStats.total === 1 ? "child profile" : "child profiles"} incomplete
+                </span>
+                <span className="text-amber-800/90 ml-1.5">
+                  ({[
+                    incompleteChildStats.missingDob > 0 ? `${incompleteChildStats.missingDob} missing DOB` : "",
+                    incompleteChildStats.missingContact > 0 ? `${incompleteChildStats.missingContact} missing Parent Contact` : "",
+                    incompleteChildStats.missingGender > 0 ? `${incompleteChildStats.missingGender} missing Gender` : "",
+                  ].filter(Boolean).join(" • ")})
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowIncompleteOnly((prev) => !prev)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 self-start sm:self-center ${
+                showIncompleteOnly
+                  ? "bg-amber-700 text-white shadow-xs"
+                  : "bg-white hover:bg-amber-100 text-amber-800 border border-amber-300"
+              }`}
+            >
+              {showIncompleteOnly ? "Showing Incomplete (Show All)" : "Filter Incomplete"}
+            </button>
+          </div>
+        )}
+
         {/* Shepherd Filter (when viewing children / members) */}
         {hubTab === "MEMBERS" && (
           <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-4">
@@ -2998,7 +3149,7 @@ const MembersList: React.FC<MembersListProps> = ({
                   ).length;
                   return (
                     <option key={shepherd.id} value={shepherd.id}>
-                      {shepherd.name} ({count} children)
+                      {formatMemberDisplayName(shepherd)} ({count} children)
                     </option>
                   );
                 })}
@@ -3008,69 +3159,80 @@ const MembersList: React.FC<MembersListProps> = ({
         )}
       </div>
 
-      {selectedIds.size > 0 && canManage && (
-        <div className="fixed bottom-24 md:bottom-6 left-1/2 transform -translate-x-1/2 bg-gray-900 text-white px-6 py-3 rounded-full shadow-lg z-50 flex items-center gap-4 w-[95%] md:w-auto justify-start overflow-x-auto hide-scrollbar animate-in fade-in slide-in-from-bottom-4 border border-gray-800">
-          <span className="font-bold whitespace-nowrap shrink-0">
-            {selectedIds.size} selected
-          </span>
-          <div className="h-4 w-px bg-gray-700 shrink-0"></div>
-          <button
-            onClick={() => {
-              setBulkModifyRole("");
-              setBulkModifyStatus("");
-              setIsBulkModifyModalOpen(true);
-            }}
-            className="flex items-center gap-1.5 hover:text-emerald-300 transition-colors font-medium text-emerald-200 whitespace-nowrap shrink-0"
-          >
-            <Edit2 size={16} /> Modify Role / Status
-          </button>
-          <div className="h-4 w-px bg-gray-700 shrink-0"></div>
-          {isAdmin && (
-            <>
-              <button
-                onClick={() => {
-                  setBulkAssignData({ zoneId: "", branchId: "" });
-                  setIsBulkAssignModalOpen(true);
-                }}
-                className="flex items-center gap-2 hover:text-indigo-300 transition-colors font-medium text-indigo-200 whitespace-nowrap shrink-0"
-              >
-                <MapPin size={18} /> Bulk Assign
-              </button>
-              <div className="h-4 w-px bg-gray-700 shrink-0"></div>
-              <button
-                onClick={() => {
-                  setBulkGenderValue("");
-                  setIsBulkGenderModalOpen(true);
-                }}
-                className="flex items-center gap-2 hover:text-indigo-300 transition-colors font-medium text-indigo-200 whitespace-nowrap shrink-0"
-              >
-                <User size={18} /> Bulk Gender
-              </button>
-              <div className="h-4 w-px bg-gray-700 shrink-0"></div>
-            </>
-          )}
-          {filter !== "ARCHIVED" ? (
-            <button
-              onClick={handleBulkArchive}
-              className="flex items-center gap-2 hover:text-red-300 transition-colors font-medium text-red-200 whitespace-nowrap shrink-0"
+      {selectedIds.size > 0 && canManage && typeof document !== "undefined" && createPortal(
+        <div className="fixed bottom-[84px] md:bottom-6 left-1/2 -translate-x-1/2 z-[120] w-[calc(100vw-1.25rem)] md:w-auto max-w-4xl">
+          <div className="bg-slate-900/95 backdrop-blur-md text-white px-3 sm:px-5 py-2.5 rounded-2xl md:rounded-full shadow-2xl border border-slate-700/80 flex items-center gap-2 sm:gap-3 animate-in fade-in slide-in-from-bottom-4">
+            <span className="font-extrabold text-xs sm:text-sm bg-indigo-600 text-white px-2.5 py-1 rounded-full whitespace-nowrap shrink-0">
+              {selectedIds.size} selected
+            </span>
+            <SmoothHorizontalMenu
+              storageKey="members_bulk_actions_bar"
+              className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 py-0.5"
             >
-              <Archive size={18} /> Bulk Archive
-            </button>
-          ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkModifyRole("");
+                  setBulkModifyStatus("");
+                  setIsBulkModifyModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Edit2 size={14} /> Role / Status
+              </button>
+              {isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkAssignData({ zoneId: "", branchId: "" });
+                      setIsBulkAssignModalOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <MapPin size={14} /> Assign
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkGenderValue("");
+                      setIsBulkGenderModalOpen(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <User size={14} /> Gender
+                  </button>
+                </>
+              )}
+              {filter !== "ARCHIVED" ? (
+                <button
+                  type="button"
+                  onClick={handleBulkArchive}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Archive size={14} /> Archive
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Trash2 size={14} /> Delete
+                </button>
+              )}
+            </SmoothHorizontalMenu>
             <button
-              onClick={handleBulkDelete}
-              className="flex items-center gap-2 hover:text-red-300 transition-colors font-medium text-red-200 whitespace-nowrap shrink-0"
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-full transition-colors shrink-0"
+              title="Clear selection"
             >
-              <Trash2 size={18} /> Bulk Delete
+              <X size={15} />
             </button>
-          )}
-          <button
-            onClick={() => setSelectedIds(new Set())}
-            className="ml-2 p-1 hover:bg-gray-700 rounded-full transition-colors shrink-0"
-          >
-            <X size={16} />
-          </button>
-        </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       {getFilteredContent()}
@@ -3625,7 +3787,7 @@ const MembersList: React.FC<MembersListProps> = ({
               <ArrowRightLeft size={24} />
             </div>
             <h3 className="text-lg font-extrabold text-gray-900 text-center mb-4">
-              Transfer <span className="text-fuchsia-600">{transferMember.name}</span> to a different church or branch
+              Transfer <span className="text-fuchsia-600">{formatMemberDisplayName(transferMember)}</span> to a different church or branch
             </h3>
 
             {/* Current Profile Summary */}
@@ -3636,7 +3798,7 @@ const MembersList: React.FC<MembersListProps> = ({
               </div>
               <div className="text-right">
                 <span className="text-slate-400 font-bold block text-[10px] uppercase">Current Branch</span>
-                <span className="font-extrabold text-slate-800">{transferMember.branchId || "None (Unassigned)"}</span>
+                <span className="font-extrabold text-slate-800">{getBranchDisplayName(transferMember.branchId, data.settings?.organization) || "None (Unassigned)"}</span>
               </div>
             </div>
 
@@ -3651,18 +3813,26 @@ const MembersList: React.FC<MembersListProps> = ({
                   <select
                     className="w-full p-3 border border-gray-200 rounded-xl bg-white focus:ring-2 focus:ring-fuchsia-500 focus:outline-none text-xs font-bold text-gray-800 appearance-none"
                     value={transferTarget}
-                    onChange={(e) => setTransferTarget(e.target.value as Church)}
+                    onChange={(e) => setTransferTarget(e.target.value as any)}
                   >
                     {(["I", "K", "LJ", "UJ"] as const).map((c) => (
                       <option key={c} value={c}>
                         {c} {c === transferMember.assignedChurch ? "(Current)" : ""}
                       </option>
                     ))}
+                    {transferMember.assignedChurch === "UJ" && (
+                      <option value="Teens">Teens (Move Outside CM and Archive)</option>
+                    )}
                   </select>
                   <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
                     <ChevronDown size={16} className="text-gray-400" />
                   </div>
                 </div>
+                {(transferTarget as string) === "Teens" && (
+                  <p className="mt-2 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    Moving to Teens Church archives this child's record since they have moved outside Children's Ministry.
+                  </p>
+                )}
               </div>
 
               {/* Target Branch Selector */}
@@ -3852,6 +4022,11 @@ const MembersList: React.FC<MembersListProps> = ({
                   )}
                   <option value={MemberType.NOT_MEMBER}>Not Member</option>
                   <option value={MemberType.TEACHER}>Shepherd</option>
+                  <option value={MemberType.PASTOR}>Pastor</option>
+                  <option value={MemberType.REV}>Rev.</option>
+                  <option value={MemberType.BISHOP}>Bishop</option>
+                  <option value={MemberType.HELPER}>Helper</option>
+                  <option value={MemberType.VOLUNTEER}>Volunteer</option>
                 </select>
               </div>
 

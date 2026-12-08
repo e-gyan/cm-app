@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { AppData, type Church, Member, MemberType, MemberStatus, isFnfMember, isVisitorMember, isFnfCombined } from "../types";
-import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel } from "../lib/teacherDivision";
+import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel, formatMemberDisplayName } from "../lib/teacherDivision";
 import { isSundayAttendance } from "../lib/dateUtils";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
@@ -795,7 +795,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
       const d = new Date(r.date);
       const churchMatch =
         effectiveChurch === "All" ? true : r.churchId === effectiveChurch;
-      const scopeMatch = matchesScope(r, activeBranchId, data.settings?.organization);
+      const scopeMatch = matchesScope(r, activeBranchId, data.settings?.organization, data.members);
       return isSundayAttendance(r) && d >= start && d <= end && churchMatch && scopeMatch;
     });
 
@@ -854,7 +854,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
           entry.Total++;
           entry.presentIds.push(id);
           const isTeacher =
-            ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+            ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
             m.type === MemberType.TEACHER;
           if (m.status === MemberStatus.INCONSISTENT) entry.Inconsistent++;
           else if (m.type === MemberType.MEMBER || isTeacher) entry.Member++;
@@ -944,7 +944,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
       record.presentMemberIds.forEach((id) => {
         const m = data.members.find((mem) => mem.id === id);
         if (!m) return;
-        const isStaff = ["Teacher", "Helper", "Volunteer"].includes(m.type);
+        const isStaff = ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type);
         const service = map[id] || "JOY";
 
         if (!churchStats[record.churchId].services[service]) {
@@ -1031,7 +1031,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
     const availableAssignments = churchDiv ? churchDiv.assignments : [];
     const availableTeachers = availableAssignments.map((a) => ({
       id: a.teacher.id,
-      name: a.teacher.name,
+      name: formatMemberDisplayName(a.teacher),
       assignedCount: a.count,
     }));
 
@@ -1321,7 +1321,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
           if (m) {
             const isTeacher =
               m.type === MemberType.TEACHER ||
-              ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+              ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
               (m.role && m.role !== "NONE");
             if (isTeacher) teachers++;
             else if (isVisitorMember(m, data.settings)) visitors++;

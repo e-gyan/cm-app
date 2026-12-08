@@ -220,7 +220,7 @@ const AdminDashboard: React.FC<{
           (m.type === MemberType.MEMBER ||
             isFnfMember(m, data.settings) ||
             isVisitorMember(m, data.settings) ||
-            ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+            ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
             m.type === MemberType.TEACHER),
       );
 
@@ -231,7 +231,7 @@ const AdminDashboard: React.FC<{
       let firstTimersPop = 0;
       let teacherPop = 0;
       membersInChurch.forEach(m => {
-        if (m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
+        if (m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
           teacherPop++;
         } else if (isVisitorMember(m, data.settings)) {
           firstTimersPop++;
@@ -300,7 +300,7 @@ const AdminDashboard: React.FC<{
           const m = data.members.find((mem) => mem.id === id);
           if (m) {
             lastAttendance++;
-            if (m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
+            if (m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
               lastTeacherAttendance++;
             } else {
               lastMemberAttendance++;
@@ -352,7 +352,7 @@ const AdminDashboard: React.FC<{
           matchesScope(m, activeBranchId, data.settings?.organization) &&
           [MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status) &&
           m.type !== MemberType.TEACHER &&
-          !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+          !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
           (!m.role || m.role === "NONE")
       );
       const assignedKidsCount = churchKids.filter((m) => !!m.assignedTeacherId).length;
@@ -398,7 +398,7 @@ const AdminDashboard: React.FC<{
       .filter(m => matchesScope(m, activeBranchId, data.settings?.organization))
       .forEach(m => {
         if ([MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status)) {
-          const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
+          const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
           if (isTeacher) {
             if (m.gender === "MALE") maleTeachers++;
             else if (m.gender === "FEMALE") femaleTeachers++;
@@ -464,7 +464,7 @@ const AdminDashboard: React.FC<{
         r.presentMemberIds.forEach(id => {
           const m = data.members.find(mem => mem.id === id);
           if (m) {
-            const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
+            const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
             if (isTeacher) teacherAttendance++;
             else memberAttendance++;
           }
@@ -477,7 +477,7 @@ const AdminDashboard: React.FC<{
       r.presentMemberIds.forEach(id => {
         const m = data.members.find(mem => mem.id === id);
         if (m) {
-          const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
+          const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
           if (isTeacher) prevTeacherAttendance++;
           else prevMemberAttendance++;
         }
@@ -1262,7 +1262,7 @@ const ChurchDashboard: React.FC<{
       currentUser.role || "",
     );
     // ... existing stats calculation ...
-    const isTeacherUser = currentUser.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(currentUser.type) || (currentUser.role && currentUser.role !== "NONE");
+    const isTeacherUser = currentUser.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(currentUser.type) || (currentUser.role && currentUser.role !== "NONE");
 
     const teacherSummary = useMemo(() => {
       let completedPrayers = 0;
@@ -1307,7 +1307,7 @@ const ChurchDashboard: React.FC<{
           (m.type === MemberType.MEMBER ||
             isFnfMember(m, data.settings) ||
             isVisitorMember(m, data.settings) ||
-            ["Teacher", "Helper", "Volunteer"].includes(m.type) ||
+            ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
             m.type === MemberType.TEACHER),
       );
       const population = membersInChurch.length;
@@ -1317,7 +1317,7 @@ const ChurchDashboard: React.FC<{
       let firstTimersPop = 0;
       let teacherPop = 0;
       membersInChurch.forEach(m => {
-        if (m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
+        if (m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
           teacherPop++;
         } else if (isVisitorMember(m, data.settings)) {
           firstTimersPop++;
@@ -1398,7 +1398,7 @@ const ChurchDashboard: React.FC<{
         lastRec.presentMemberIds.forEach(id => {
           const m = data.members.find(mem => mem.id === id);
           if (m) {
-            if (m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
+            if (m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE")) {
               lastTeacherAttendance++;
             } else {
               lastMemberAttendance++;
@@ -1415,7 +1415,7 @@ const ChurchDashboard: React.FC<{
       const churchKids = membersInChurch.filter(
         (m) =>
           m.type !== MemberType.TEACHER &&
-          !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+          !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
           (!m.role || m.role === "NONE")
       );
       const assignedKidsCount = churchKids.filter((m) => !!m.assignedTeacherId).length;
@@ -1604,7 +1604,7 @@ const ChurchDashboard: React.FC<{
           }
 
           if ([MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status)) {
-            const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
+            const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
             if (isTeacher) {
               if (m.gender === "MALE") maleTeachers++;
               else if (m.gender === "FEMALE") femaleTeachers++;
@@ -1673,7 +1673,7 @@ const ChurchDashboard: React.FC<{
           r.presentMemberIds.forEach(id => {
             const m = data.members.find(mem => mem.id === id);
             if (m) {
-              const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
+              const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
               if (isTeacher) teacherAttendance++;
               else memberAttendance++;
             }
@@ -1686,7 +1686,7 @@ const ChurchDashboard: React.FC<{
         r.presentMemberIds.forEach(id => {
           const m = data.members.find(mem => mem.id === id);
           if (m) {
-            const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
+            const isTeacher = m.type === MemberType.TEACHER || ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || (m.role && m.role !== "NONE");
             if (isTeacher) prevTeacherAttendance++;
             else prevMemberAttendance++;
           }

@@ -1,4 +1,4 @@
-import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel, isStaffOrTeacher } from "../lib/teacherDivision";
+import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName } from "../lib/teacherDivision";
 import { generatePrayerSchedule, generateOutreachSchedule } from "../services/storageService";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { ModalPortal } from "./ModalPortal";
@@ -495,7 +495,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
         const targetMembers = data.members.filter(
           (m) =>
             shepherdAssignedChildIds.has(m.id) &&
-            !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+            !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
             !isStaffOrTeacher(m) &&
             (m.type === MemberType.MEMBER || (m.type as string) === "Member") &&
             [MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status),
@@ -547,7 +547,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
     const allocatedPool = data.members.filter(
       (m) =>
         shepherdAssignedChildIds.has(m.id) &&
-        !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+        !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
         !isStaffOrTeacher(m) &&
         (m.type === MemberType.MEMBER || (m.type as string) === "Member") &&
         [MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status)
@@ -558,7 +558,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
     return data.members.filter(
       (m) =>
         isMemberInActiveChurch(m) &&
-        !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+        !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
         !isStaffOrTeacher(m) &&
         (m.type === MemberType.MEMBER || (m.type as string) === "Member") &&
         [MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status)
@@ -1005,7 +1005,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
       if (currentMemberIds.includes(m.id)) return false;
       if (recentlyVisited.has(m.id) || assignedInPending.has(m.id)) return false;
       if (![MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status)) return false;
-      if (["Teacher", "Helper", "Volunteer"].includes(m.type) || isStaffOrTeacher(m)) return false;
+      if (["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || isStaffOrTeacher(m)) return false;
       if (m.type !== MemberType.MEMBER && (m.type as string) !== "Member") return false;
       return true;
     });
@@ -1023,7 +1023,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
           !currentMemberIds.includes(m.id) &&
           !recentlyVisited.has(m.id) &&
           !assignedInPending.has(m.id) &&
-          !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+          !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
           !isStaffOrTeacher(m) &&
           (m.type === MemberType.MEMBER || (m.type as string) === "Member") &&
           [MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status),
@@ -1546,7 +1546,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
     let list = data.members.filter(
       (m) =>
         isMemberInActiveChurch(m) &&
-        !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+        !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
         m.status !== MemberStatus.ARCHIVED,
     );
 
@@ -2390,7 +2390,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
           const churchKids = data.members.filter(
             (m) =>
               (focusChurchId === "All" || focusChurchId === "CM" || m.assignedChurch === focusChurchId) &&
-              !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+              !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
               m.status !== MemberStatus.ARCHIVED,
           );
 
@@ -2624,7 +2624,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
                 const churchKids = data.members.filter(
                   (m) =>
                     m.assignedChurch === currentChurch.id &&
-                    !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+                    !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
                     m.status !== MemberStatus.ARCHIVED,
                 );
                 const churchKidIds = new Set(churchKids.map((m) => m.id));
@@ -2737,7 +2737,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
 
                     return {
                       id: teacher.id,
-                      name: teacher.name,
+                      name: formatMemberDisplayName(teacher),
                       role: teacher.role || teacher.type,
                       assignedCount: assignedKids.length,
                       visits: visitTouches,
@@ -4587,7 +4587,7 @@ const AddMemberModal = ({
           activeChurch === "CM" ||
           activeChurch === "All" ||
           m.assignedChurch === activeChurch) &&
-        !["Teacher", "Helper", "Volunteer"].includes(m.type) &&
+        !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
         m.status !== MemberStatus.ARCHIVED,
     )
     .filter((m: Member) => m.name.toLowerCase().includes(search.toLowerCase()));

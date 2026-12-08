@@ -16,16 +16,76 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.10.0";
-export const APP_RELEASE_NAME = "Period-Aware Ensemble Forecasting Model";
-export const APP_BUILD_DATE = "2026-12-03";
+export const APP_VERSION = "1.12.4";
+export const APP_RELEASE_NAME = "Unified All Active Shepherds View";
+export const APP_BUILD_DATE = "2026-12-08";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.12.4",
+    date: "2026-12-08",
+    title: "Unified All Active Shepherds View",
+    badge: "Current Release",
+    changes: [
+      "Updated People Hub Shepherds tab so All Active displays all active shepherds together across Shepherd, Pastor, Rev., Bishop, Helper, and Volunteer categories.",
+    ],
+  },
+  {
+    version: "1.12.3",
+    date: "2026-12-08",
+    title: "Role-Based Zone and Branch Oversight Alignment",
+    badge: "Previous Release",
+    changes: [
+      "Fixed initial scope resolution and live user profile syncing so Zonal Heads automatically oversee their entire zone and all its branches, Branch Coordinators oversee their assigned branch without ID/name mismatch, and Admins have full canonical access across their branch, zone, or entire directorate.",
+    ],
+  },
+  {
+    version: "1.12.2",
+    date: "2026-12-08",
+    title: "Global Ministerial Titles, Exact Org Labels, and UJ-to-Teens Archive Transfer",
+    badge: "Previous Release",
+    changes: [
+      "Applied formatMemberDisplayName everywhere across People Hub, Attendance, Outreach, Analytics, Shepherd Allocation, Reports, and navigation headers so Pastor, Rev., and Bishop titles always appear with names (while login stays title-free).",
+      "Added getBranchDisplayName and getZoneDisplayName resolvers so exact branch and zone names from Settings Organization Structure display consistently across People Hub, Shepherd Allocation, Transfer modals, and scope headers.",
+      "Added a Teens transfer option for UJ Church children in the Transfer modal that records the transition and automatically archives the child's record upon graduation outside Children's Ministry.",
+    ],
+  },
+  {
+    version: "1.12.1",
+    date: "2026-12-08",
+    title: "Ministerial Role Categories for Shepherds",
+    badge: "Previous Release",
+    changes: [
+      "Moved Pastor, Rev., and Bishop from System Role to the Shepherd Role Category (MemberType) across People Hub, Bulk Modify, Attendance, Dashboard, Analytics, Outreach, Shepherd Allocation, and Reports, prefixing titles in People and Reports while keeping login title-free.",
+    ],
+  },
+  {
+    version: "1.12.0",
+    date: "2026-12-08",
+    title: "Ministerial Shepherd Roles and Incomplete Child Profile Alerts",
+    badge: "Previous Release",
+    changes: [
+      "Added Pastor, Rev., and Bishop as shepherd roles across People Hub, RBAC Permissions, Shepherd Allocation, and Reports, automatically prefixing display and report names while keeping login title-free.",
+      "Added incomplete child profile detection in People Hub highlighting missing DOB, Parent Contact, and Gender with a summary alert bar, one-tap Filter Incomplete toggle, and clickable missing-field badges that open the profile editor.",
+    ],
+  },
+  {
+    version: "1.11.0",
+    date: "2026-12-08",
+    title: "Org Isolation, Sunday Prefill, Shepherd Redesign, and Mobile Multi-Select",
+    badge: "Previous Release",
+    changes: [
+      "Enforced strict zone and branch data isolation across all modules so switching to an empty zone or branch never leaks records from other locations, with cascading zone and branch updates from Organization Structure settings.",
+      "Added configurable Sunday Attendance Auto-Prefill in Settings supporting Weeks, Months, Quarter, and Yearly lookback periods with minimum attendance thresholds and one-tap clear in Attendance.",
+      "Redesigned Shepherd Allocation with allocation coverage progress, capacity meters, load status filters (All, High, Balanced, Open), smooth church tabs, and direct transfer shortcuts.",
+      "Brought full multi-selection and bulk actions (Select All, card checkboxes, and viewport-anchored sliding bulk action bar) to People Hub on mobile screens.",
+    ],
+  },
   {
     version: "1.10.0",
     date: "2026-12-03",
     title: "Period-Aware Ensemble Forecasting Model",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Upgraded Analytics predictions to a period-adaptive ensemble model combining Holt Damped Double Exponential Smoothing, Exponentially Weighted Ridge Regression, and week-of-month seasonality with confidence scores, prediction ranges, and multi-Sunday trajectories across 2W, 1M, 3M, YTD, and 1Y windows.",
     ],

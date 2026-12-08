@@ -1594,6 +1594,72 @@ export const renameBranchCascade = async (
   await flushPendingWrites();
 };
 
+// Cascade Zone Renaming throughout the entire application and dependencies
+export const renameZoneCascade = async (
+  zoneId: string,
+  oldZoneName: string,
+  newZoneName: string,
+  updatedSettings: AppSettings,
+  actorName?: string
+) => {
+  const current = memoryCache || (await loadData());
+  const trimmedNewName = newZoneName.trim();
+  const trimmedOldName = oldZoneName.trim();
+
+  if (!trimmedNewName || trimmedNewName === trimmedOldName) {
+    await updateSettings(updatedSettings);
+    return;
+  }
+
+  const isTargetZoneName = (val?: string): boolean => {
+    if (!val) return false;
+    return val.trim().toLowerCase() === trimmedOldName.toLowerCase();
+  };
+
+  const members = current.members.map((m) =>
+    isTargetZoneName(m.zoneId) ? { ...m, zoneId: zoneId || trimmedNewName } : m
+  );
+
+  const updatedExistingNotifs = (current.notifications || []).map((n) =>
+    isTargetZoneName(n.zoneId) ? { ...n, zoneId: zoneId || trimmedNewName } : n
+  );
+
+  const actor = actorName || getLoggedInActorName();
+  const renameNotif: Notification = {
+    id: crypto.randomUUID ? crypto.randomUUID() : `notif-${Date.now()}`,
+    message: `Zone "${trimmedOldName}" was renamed to "${trimmedNewName}" across the organization`,
+    type: "ORGANIZATION",
+    zoneId: zoneId || trimmedNewName,
+    branchId: "ALL",
+    targetChurch: "ALL",
+    actorName: actor,
+    createdAt: new Date().toISOString(),
+    isRead: false,
+    read: false,
+  };
+  const notifications = [renameNotif, ...updatedExistingNotifs].slice(0, 150);
+
+  const updatedData: AppData = {
+    ...current,
+    settings: updatedSettings,
+    members,
+    notifications,
+  };
+
+  memoryCache = updatedData;
+  saveLocalCache(memoryCache);
+  notifySubscribers(memoryCache);
+
+  pendingUpdates = {
+    ...pendingUpdates,
+    settings: updatedSettings,
+    members,
+    notifications,
+  };
+
+  await flushPendingWrites();
+};
+
 // Optimistic Notifications Operations
 export const addNotification = async (notification: Notification) => {
   const current = memoryCache || (await loadData());
@@ -1838,9 +1904,20 @@ export const verifyPasscode = async (name: string, passcode: string, isFast: boo
       }
     }
     const cleanName = name.trim().toLowerCase();
+    // Ministerial titles (Pastor, Rev., Bishop) are for display/reporting only, not login
+    if (/^(?:bishop|rev\.?|pastor)\s+/i.test(cleanName)) {
+      return {
+        success: false,
+        message: "Sign in with your name only, without Pastor, Rev., or Bishop.",
+        member: null as any,
+      };
+    }
+
+    const stripTitle = (n: string) =>
+      n.trim().replace(/^(?:bishop|rev\.?|pastor)\s+/i, "").trim().toLowerCase();
 
     const member = (data.members || []).find(
-      (m) => m.name.trim().toLowerCase() === cleanName
+      (m) => m.name.trim().toLowerCase() === cleanName || stripTitle(m.name) === cleanName
     );
 
     if (member && member.passcode) {

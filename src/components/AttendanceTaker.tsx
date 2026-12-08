@@ -48,7 +48,7 @@ import {
   flushPendingWrites,
 } from "../services/storageService";
 import { sanitizeInput, determineGenderByName } from "../services/securityService";
-import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher } from "../lib/teacherDivision";
+import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
@@ -198,6 +198,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
     () => (sessionStorage.getItem("attendance_mode") as any) || "MEMBERS",
   );
   const [selectedShepherdFilter, setSelectedShepherdFilter] = useState<string>("ALL");
+  const [prefillNotice, setPrefillNotice] = useState<{ count: number; periodLabel: string } | null>(null);
 
   // Persist State
   useEffect(() => {
@@ -343,7 +344,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
   }, [selectedDate]);
 
   const getDraftKey = () =>
-    `attendance_draft_${effectiveChurch}_${attendanceMode}_${selectedDate}`;
+    `attendance_draft_${activeBranchId || "ALL"}_${effectiveChurch}_${attendanceMode}_${selectedDate}`;
 
   const saveDraft = (
     present: Set<string>,
@@ -381,7 +382,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       let loadedEventName = "";
 
       const globalEventRecord = data.attendance.find(
-        (r) => r.date === selectedDate && !!r.eventName,
+        (r) =>
+          r.date === selectedDate &&
+          !!r.eventName &&
+          matchesScope(r, activeBranchId, data.settings?.organization, data.members),
       );
       if (globalEventRecord) {
         loadedEventName = globalEventRecord.eventName!;
@@ -389,7 +393,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
 
       branchesToLoad.forEach((churchId) => {
         const record = data.attendance.find(
-          (r) => r.date === selectedDate && r.churchId === churchId,
+          (r) =>
+            r.date === selectedDate &&
+            r.churchId === churchId &&
+            matchesScope(r, activeBranchId, data.settings?.organization, data.members),
         );
         if (record) {
           if (record.eventName) loadedEventName = record.eventName;
@@ -397,6 +404,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           const targetIds = record.presentMemberIds.filter((id) => {
             const m = data.members.find((mem) => mem.id === id);
             if (!m) return false;
+            if (!matchesScope(m, activeBranchId, data.settings?.organization)) return false;
             const isStaff = isStaffOrTeacher(m);
             return attendanceMode === "STAFF" ? isStaff : !isStaff;
           });
@@ -405,6 +413,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
             (id) => {
               const m = data.members.find((mem) => mem.id === id);
               if (!m) return false;
+              if (!matchesScope(m, activeBranchId, data.settings?.organization)) return false;
               const isStaff = isStaffOrTeacher(m);
               return attendanceMode === "STAFF" ? isStaff : !isStaff;
             },
@@ -422,10 +431,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       });
 
       let loadedFromDraft = false;
-      let serviceMapToScan = {};
+      let serviceMapToScan: Record<string, ServiceType> = {};
 
       try {
-        const key = `attendance_draft_${effectiveChurch}_${attendanceMode}_${selectedDate}`;
+        const key = getDraftKey();
         const draftData = sessionStorage.getItem(key);
         if (draftData) {
           const parsed = JSON.parse(draftData);
@@ -435,17 +444,107 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           setSpecialEventName(loadedEventName);
           loadedFromDraft = true;
           serviceMapToScan = parsed.serviceMap || {};
+          setPrefillNotice(null);
         }
       } catch (e) {
         console.error("Failed to parse attendance draft", e);
       }
 
       if (!loadedFromDraft) {
-        setPresentIds(combinedPresent);
-        setPunctualIds(combinedPunctual);
-        setServiceMap(combinedServices);
-        setSpecialEventName(loadedEventName);
-        serviceMapToScan = combinedServices;
+        const prefillCfg = data.settings?.sundayPrefillConfig;
+        const canAutoPrefill =
+          isSundayDate &&
+          combinedPresent.size === 0 &&
+          Boolean(prefillCfg?.enabled);
+
+        if (canAutoPrefill && prefillCfg) {
+          const count = Math.max(1, prefillCfg.periodCount || 1);
+          const minApp = Math.max(1, prefillCfg.minAppearances || 1);
+          const [y, m, d] = selectedDate.split("-").map(Number);
+          const cutoff = new Date(y, (m || 1) - 1, d || 1);
+          let periodLabel = "";
+
+          if (prefillCfg.periodUnit === "WEEKS") {
+            cutoff.setDate(cutoff.getDate() - count * 7);
+            periodLabel = `${count} ${count === 1 ? "week" : "weeks"}`;
+          } else if (prefillCfg.periodUnit === "MONTHS") {
+            cutoff.setMonth(cutoff.getMonth() - count);
+            periodLabel = `${count} ${count === 1 ? "month" : "months"}`;
+          } else if (prefillCfg.periodUnit === "QUARTER") {
+            cutoff.setMonth(cutoff.getMonth() - count * 3);
+            periodLabel = `${count} ${count === 1 ? "quarter" : "quarters"}`;
+          } else {
+            cutoff.setFullYear(cutoff.getFullYear() - count);
+            periodLabel = `${count} ${count === 1 ? "year" : "years"}`;
+          }
+
+          const cutoffStr = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, "0")}-${String(cutoff.getDate()).padStart(2, "0")}`;
+
+          const historicalRecords = data.attendance
+            .filter(
+              (r) =>
+                r.date < selectedDate &&
+                r.date >= cutoffStr &&
+                getDayNumber(r.date) === 0 &&
+                r.attendanceType !== "CELL" &&
+                branchesToLoad.includes(r.churchId as Church) &&
+                matchesScope(r, activeBranchId, data.settings?.organization, data.members),
+            )
+            .sort((a, b) => b.date.localeCompare(a.date));
+
+          const appearanceDatesByMember = new Map<string, Set<string>>();
+          const lastServiceByMember: Record<string, ServiceType> = {};
+
+          historicalRecords.forEach((rec) => {
+            (rec.presentMemberIds || []).forEach((id) => {
+              if (!appearanceDatesByMember.has(id)) {
+                appearanceDatesByMember.set(id, new Set());
+              }
+              appearanceDatesByMember.get(id)!.add(rec.date);
+              if (!lastServiceByMember[id] && rec.serviceMap && rec.serviceMap[id]) {
+                lastServiceByMember[id] = rec.serviceMap[id];
+              }
+            });
+          });
+
+          const prefilledPresent = new Set<string>();
+          const prefilledServices: Record<string, ServiceType> = {};
+
+          appearanceDatesByMember.forEach((datesSet, id) => {
+            if (datesSet.size < minApp) return;
+            const mem = data.members.find((mm) => mm.id === id);
+            if (!mem) return;
+            if (mem.status === MemberStatus.ARCHIVED || mem.status === MemberStatus.TRANSFERRED) return;
+            if (!matchesScope(mem, activeBranchId, data.settings?.organization)) return;
+            const isStaff = isStaffOrTeacher(mem);
+            if (attendanceMode === "STAFF" ? !isStaff : isStaff) return;
+            prefilledPresent.add(id);
+            prefilledServices[id] = lastServiceByMember[id] || "JOY";
+          });
+
+          if (prefilledPresent.size > 0) {
+            setPresentIds(prefilledPresent);
+            setPunctualIds(new Set());
+            setServiceMap(prefilledServices);
+            setSpecialEventName(loadedEventName);
+            serviceMapToScan = prefilledServices;
+            setPrefillNotice({ count: prefilledPresent.size, periodLabel });
+          } else {
+            setPresentIds(combinedPresent);
+            setPunctualIds(combinedPunctual);
+            setServiceMap(combinedServices);
+            setSpecialEventName(loadedEventName);
+            serviceMapToScan = combinedServices;
+            setPrefillNotice(null);
+          }
+        } else {
+          setPresentIds(combinedPresent);
+          setPunctualIds(combinedPunctual);
+          setServiceMap(combinedServices);
+          setSpecialEventName(loadedEventName);
+          serviceMapToScan = combinedServices;
+          setPrefillNotice(null);
+        }
       }
 
       let joyCount = 0;
@@ -472,6 +571,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
     effectiveChurch,
     attendanceMode,
     data.members,
+    activeBranchId,
+    data.settings?.organization,
+    data.settings?.sundayPrefillConfig,
+    isSundayDate,
   ]);
 
   // Auto-refresh listener triggered by real-time sync
@@ -663,7 +766,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
 
       branchesToSave.forEach((churchId) => {
         const existingRecord = data.attendance.find(
-          (r) => r.date === selectedDate && r.churchId === churchId,
+          (r) =>
+            r.date === selectedDate &&
+            r.churchId === churchId &&
+            matchesScope(r, activeBranchId, data.settings?.organization, data.members),
         );
 
         const currentBranchPresentIds: string[] = [...activePresentIds].filter((id) => {
@@ -778,8 +884,24 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           oldEventName !== newEventName
         ) {
           hasActualChanges = true;
-          const effectiveBranchId = existingRecord?.branchId || activeBranchId || currentUser.branchId || undefined;
-          const id = `${selectedDate}_${churchId}`;
+          const scopedBranchId =
+            activeBranchId && activeBranchId !== "ALL" && !activeBranchId.startsWith("ZONE:")
+              ? activeBranchId
+              : undefined;
+          const effectiveBranchId = existingRecord?.branchId || scopedBranchId || currentUser.branchId || undefined;
+          const allOrgBranches = data.settings?.organization?.zones?.flatMap((z) => z.branches || []) || [];
+          const primaryBranch = allOrgBranches[0];
+          const isPrimary =
+            !effectiveBranchId ||
+            !primaryBranch ||
+            effectiveBranchId === primaryBranch.id ||
+            effectiveBranchId === primaryBranch.name;
+          const id = existingRecord?.id
+            ? existingRecord.id
+            : isPrimary
+              ? `${selectedDate}_${churchId}`
+              : `${selectedDate}_${churchId}_${effectiveBranchId.replace(/[^a-zA-Z0-9]/g, "")}`;
+          setPrefillNotice(null);
           const isLCLive = isWednesday(selectedDate) && (currentService === "CELL" || Object.values(finalServiceMap).includes("CELL"));
           const recordEventName = isLCLive
             ? (specialEventName || existingRecord?.eventName || "Wednesday LC Live")
@@ -1729,6 +1851,28 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
     <div className="flex flex-col h-[calc(100dvh-130px)] md:h-[calc(100vh-140px)] relative overflow-hidden pb-2 md:pb-0">
       {/* 1. TOP BAR (Static & Sticky) */}
       <div className="shrink-0 space-y-2 z-20 pb-2 bg-slate-50/95 backdrop-blur-xs sticky top-0">
+        {prefillNotice && isSundayDate && (
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 animate-in fade-in">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles size={14} className="text-indigo-600 shrink-0" />
+              <span className="font-semibold truncate">
+                Prefilled <strong className="font-extrabold">{prefillNotice.count}</strong> from the past {prefillNotice.periodLabel}. Review and save.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPresentIds(new Set());
+                setPunctualIds(new Set());
+                setServiceMap({});
+                setPrefillNotice(null);
+              }}
+              className="px-2.5 py-1 bg-white hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-bold text-[11px] shrink-0 transition-colors"
+            >
+              Clear
+            </button>
+          </div>
+        )}
         {/* Day-Aware Service Display */}
         {isSundayDate && attendanceMode === "MEMBERS" && (effectiveChurch !== "CM" || isCombinedView) && (
           <div className="flex bg-white rounded-2xl p-1.5 shadow-sm border border-slate-100 mb-1 overflow-x-auto hide-scrollbar gap-1">
@@ -2074,7 +2218,14 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                 All Status ({membersToList.filter((m) => presentIds.has(m.id)).length})
               </button>
               {(attendanceMode === "STAFF"
-                ? [MemberType.TEACHER, MemberType.HELPER, MemberType.VOLUNTEER]
+                ? [
+                    MemberType.TEACHER,
+                    MemberType.PASTOR,
+                    MemberType.REV,
+                    MemberType.BISHOP,
+                    MemberType.HELPER,
+                    MemberType.VOLUNTEER,
+                  ]
                 : isFnfCombined(data.settings)
                 ? [
                     MemberType.MEMBER,
@@ -2126,7 +2277,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                       const count = membersToList.filter((m) => m.assignedTeacherId === shepherd.id).length;
                       return (
                         <option key={shepherd.id} value={shepherd.id}>
-                          {shepherd.name} ({count})
+                          {formatMemberDisplayName(shepherd)} ({count})
                         </option>
                       );
                     })}
@@ -2790,7 +2941,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                                     <option value="">-- Choose from {item.detectedChurch} Church ({churchScopedRoster.length}) --</option>
                                     {churchScopedRoster.map((m) => (
                                       <option key={m.id} value={m.id}>
-                                        {m.name} ({isVisitorMember(m, data.settings) ? "First Timer" : isFnfMember(m, data.settings) ? "FNF" : m.type})
+                                        {formatMemberDisplayName(m)} ({isVisitorMember(m, data.settings) ? "First Timer" : isFnfMember(m, data.settings) ? "FNF" : m.type})
                                       </option>
                                     ))}
                                   </select>
@@ -3093,7 +3244,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                       <h4
                         className={`font-bold text-lg leading-tight break-words ${textStyle}`}
                       >
-                        {member.name}
+                        {formatMemberDisplayName(member)}
                       </h4>
                       <div className="flex flex-wrap items-center gap-1 mt-1">
                         <p
@@ -3152,7 +3303,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                                         ? "bg-amber-400/30 text-current border border-amber-300"
                                         : "bg-amber-50 text-amber-700 border border-amber-200"
                                       }`}
-                                    title={`Assigned shepherd ${shepherd.name} is currently ${shepherd.status.toLowerCase()}.`}
+                                    title={`Assigned shepherd ${formatMemberDisplayName(shepherd)} is currently ${shepherd.status.toLowerCase()}.`}
                                   >
                                     <AlertCircle size={9} className="shrink-0" />
                                     <span>Inactive Shepherd</span>
@@ -3171,10 +3322,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                                       ? "bg-white/25 text-current border border-white/30 hover:bg-white/35"
                                       : "bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100"
                                     }`}
-                                  title={`Assigned Shepherd: ${shepherd.name}. Click to view cohort.`}
+                                  title={`Assigned Shepherd: ${formatMemberDisplayName(shepherd)}. Click to view cohort.`}
                                 >
                                   <UserCheck size={9} className="shrink-0" />
-                                  <span>Shepherd: {shepherd.name.split(" ")[0]}</span>
+                                  <span>Shepherd: {formatMemberDisplayName(shepherd)}</span>
                                 </button>
                               );
                             }

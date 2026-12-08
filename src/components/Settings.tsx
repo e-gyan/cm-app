@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { AppData, Member, AppSettings } from "../types";
-import { updateSettings, renameBranchCascade, regroupFnfAndFirstTimers } from "../services/storageService";
+import { updateSettings, renameBranchCascade, renameZoneCascade, regroupFnfAndFirstTimers } from "../services/storageService";
 import { hasRoleSubfeature } from "../lib/permissions";
 import { doc, getDoc } from "firebase/firestore";
 import { db, loginWithGoogle } from "../services/firebase";
@@ -842,7 +842,164 @@ const Settings: React.FC<SettingsProps> = ({
           </div>
         </div>
 
-        {/* 4. Mobile PWA & Notification Accountability Parameters */}
+        {/* 4. Sunday Attendance Auto-Prefill */}
+        {(() => {
+          const prefillCfg = localSettings.sundayPrefillConfig || {
+            enabled: false,
+            periodUnit: "WEEKS" as const,
+            periodCount: 4,
+            minAppearances: 1,
+          };
+          const updatePrefillCfg = (patch: Partial<typeof prefillCfg>) => {
+            applyComponentSetting({
+              sundayPrefillConfig: {
+                ...prefillCfg,
+                ...patch,
+              },
+            });
+          };
+
+          const unitOptions: { id: "WEEKS" | "MONTHS" | "QUARTER" | "YEARLY"; label: string; counts: number[]; unitSingular: string; unitPlural: string }[] = [
+            { id: "WEEKS", label: "Weeks", counts: [1, 2, 3, 4, 6, 8, 12], unitSingular: "week", unitPlural: "weeks" },
+            { id: "MONTHS", label: "Months", counts: [1, 2, 3, 6, 9, 12], unitSingular: "month", unitPlural: "months" },
+            { id: "QUARTER", label: "Quarter", counts: [1, 2, 3, 4], unitSingular: "quarter", unitPlural: "quarters" },
+            { id: "YEARLY", label: "Yearly", counts: [1, 2], unitSingular: "year", unitPlural: "years" },
+          ];
+          const activeUnit = unitOptions.find((u) => u.id === prefillCfg.periodUnit) || unitOptions[0];
+          const safeCount = activeUnit.counts.includes(prefillCfg.periodCount)
+            ? prefillCfg.periodCount
+            : activeUnit.counts[0];
+          const minApp = prefillCfg.minAppearances || 1;
+          const periodSummary = `${safeCount} ${safeCount === 1 ? activeUnit.unitSingular : activeUnit.unitPlural}`;
+
+          return (
+            <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div>
+                  <span className="text-xs font-black uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200/50 inline-block mb-1.5">
+                    Policy 4
+                  </span>
+                  <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
+                    <CalendarCheck size={18} className="text-indigo-600" />
+                    Sunday Attendance Prefill
+                  </h4>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    Auto-populate Sunday rosters from past attendance by period.
+                  </p>
+                </div>
+
+                <label className="inline-flex items-center gap-2.5 px-3.5 py-2 bg-white rounded-xl border border-slate-200 cursor-pointer hover:border-indigo-300 transition-all shrink-0 self-start">
+                  <span className="text-xs font-bold text-slate-700">
+                    {prefillCfg.enabled ? "Enabled" : "Disabled"}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={prefillCfg.enabled}
+                    onChange={(e) => updatePrefillCfg({ enabled: e.target.checked })}
+                    className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <div className={`space-y-4 transition-opacity ${prefillCfg.enabled ? "opacity-100" : "opacity-55 pointer-events-none"}`}>
+                {/* Time Period Unit Selector */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Lookback Period
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {unitOptions.map((opt) => {
+                      const isSelected = prefillCfg.periodUnit === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            updatePrefillCfg({
+                              periodUnit: opt.id,
+                              periodCount: opt.counts.includes(prefillCfg.periodCount)
+                                ? prefillCfg.periodCount
+                                : opt.id === "WEEKS"
+                                  ? 4
+                                  : 1,
+                            })
+                          }
+                          className={`px-3 py-2.5 rounded-xl text-xs font-bold border transition-all text-center ${
+                            isSelected
+                              ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                              : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Window Length & Minimum Appearances */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                      Duration ({activeUnit.label})
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeUnit.counts.map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => updatePrefillCfg({ periodCount: cnt })}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                            safeCount === cnt
+                              ? "bg-indigo-50 text-indigo-700 border-indigo-300"
+                              : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {cnt} {cnt === 1 ? activeUnit.unitSingular : activeUnit.unitPlural}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-white p-3.5 rounded-xl border border-slate-200 space-y-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                      Minimum Attendance
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[1, 2, 3, 4].map((minVal) => (
+                        <button
+                          key={minVal}
+                          type="button"
+                          onClick={() => updatePrefillCfg({ minAppearances: minVal })}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                            minApp === minVal
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                              : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          {minVal}+ {minVal === 1 ? "Sunday" : "Sundays"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Rule Summary */}
+                <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/70 text-indigo-900 flex items-center gap-2.5">
+                  <Sparkles size={16} className="text-indigo-600 shrink-0" />
+                  <p className="text-xs font-medium leading-relaxed">
+                    Unmarked Sundays will prefill attendees with at least{" "}
+                    <strong className="font-extrabold">{minApp}</strong>{" "}
+                    {minApp === 1 ? "Sunday" : "Sundays"} recorded in the past{" "}
+                    <strong className="font-extrabold">{periodSummary}</strong>. Saved records are never overwritten.
+                  </p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* 5. Mobile PWA & Notification Accountability Parameters */}
         {(() => {
           const notifCfg = localSettings.notificationConfig || DEFAULT_SETTINGS.notificationConfig!;
           const updateNotifCfg = (patch: Partial<typeof notifCfg>) => {
@@ -1461,13 +1618,13 @@ const Settings: React.FC<SettingsProps> = ({
                   zones: [],
                 };
 
-                const updateOrg = (newOrg: any) => {
+                const updateOrg = async (newOrg: any) => {
                   const updatedSettings = {
                     ...localSettings,
                     organization: newOrg,
                   };
                   setLocalSettings(updatedSettings);
-                  updateSettings(updatedSettings);
+                  await updateSettings(updatedSettings);
                   onUpdate();
                 };
 
@@ -1499,10 +1656,18 @@ const Settings: React.FC<SettingsProps> = ({
                   setTimeout(() => setStatusMsg(null), 3000);
                 };
 
-                const handleRemoveZone = (zoneId: string, zoneName: string) => {
+                const handleRemoveZone = async (zoneId: string, zoneName: string) => {
                   if (!window.confirm(`Are you sure you want to remove zone "${zoneName}" and all its branches?`)) return;
+                  const targetZone = (org.zones || []).find((z: any) => z.id === zoneId);
+                  const removedBranchKeys = new Set(
+                    (targetZone?.branches || []).flatMap((b: any) => [b.id, b.name].filter(Boolean))
+                  );
+                  const active = sessionStorage.getItem("activeBranchId");
+                  if (active === `ZONE:${zoneId}` || (active && removedBranchKeys.has(active))) {
+                    sessionStorage.removeItem("activeBranchId");
+                  }
                   const updatedZones = (org.zones || []).filter((z: any) => z.id !== zoneId);
-                  updateOrg({ ...org, zones: updatedZones });
+                  await updateOrg({ ...org, zones: updatedZones });
                   setStatusMsg({ type: "success", text: `Zone "${zoneName}" removed` });
                   setTimeout(() => setStatusMsg(null), 3000);
                 };
@@ -1530,15 +1695,68 @@ const Settings: React.FC<SettingsProps> = ({
                   setTimeout(() => setStatusMsg(null), 3000);
                 };
 
-                const handleRemoveBranch = (zoneIndex: number, branchIndex: number, branchName: string) => {
+                const handleRemoveBranch = async (zoneIndex: number, branchIndex: number, branchName: string) => {
                   if (!window.confirm(`Remove branch "${branchName}"?`)) return;
                   const updatedZones = [...org.zones];
                   const currentBranches = updatedZones[zoneIndex].branches || [];
+                  const targetBranch = currentBranches[branchIndex];
+                  const active = sessionStorage.getItem("activeBranchId");
+                  if (active && (active === targetBranch?.id || active === branchName)) {
+                    sessionStorage.removeItem("activeBranchId");
+                  }
                   updatedZones[zoneIndex] = {
                     ...updatedZones[zoneIndex],
                     branches: currentBranches.filter((_: any, idx: number) => idx !== branchIndex),
                   };
-                  updateOrg({ ...org, zones: updatedZones });
+                  await updateOrg({ ...org, zones: updatedZones });
+                };
+
+                const handleRenameZone = async (zoneIndex: number, zone: any) => {
+                  const newName = editingZoneName.trim();
+                  const oldName = zone.name;
+                  if (!newName || newName === oldName) {
+                    setEditingZoneId(null);
+                    return;
+                  }
+                  const updatedZones = [...org.zones];
+                  updatedZones[zoneIndex] = { ...updatedZones[zoneIndex], name: newName };
+                  const updatedSettings = {
+                    ...localSettings,
+                    organization: { ...org, zones: updatedZones },
+                  };
+                  setLocalSettings(updatedSettings);
+                  setEditingZoneId(null);
+                  try {
+                    await renameZoneCascade(zone.id || `zone-${zoneIndex}`, oldName, newName, updatedSettings, currentUser.name);
+                    setStatusMsg({ type: "success", text: `Zone "${oldName}" renamed to "${newName}" across the app.` });
+                    setTimeout(() => setStatusMsg(null), 3500);
+                    onUpdate();
+                  } catch (err) {
+                    console.error("Error cascading zone rename:", err);
+                    setStatusMsg({ type: "error", text: "Failed to rename zone across records." });
+                    setTimeout(() => setStatusMsg(null), 3500);
+                  }
+                };
+
+                const handleToggleBranchChurch = async (zoneIndex: number, branchIndex: number, churchCode: string) => {
+                  const updatedZones = [...org.zones];
+                  const branch = updatedZones[zoneIndex].branches[branchIndex];
+                  const currentChurches: string[] = branch.churches && branch.churches.length > 0
+                    ? [...branch.churches]
+                    : [...(localSettings.churches || ["I", "K", "LJ", "UJ"])];
+                  const exists = currentChurches.includes(churchCode);
+                  const nextChurches = exists
+                    ? currentChurches.length > 1
+                      ? currentChurches.filter((c) => c !== churchCode)
+                      : currentChurches
+                    : [...currentChurches, churchCode];
+                  updatedZones[zoneIndex] = {
+                    ...updatedZones[zoneIndex],
+                    branches: updatedZones[zoneIndex].branches.map((b: any, idx: number) =>
+                      idx === branchIndex ? { ...b, churches: nextChurches } : b
+                    ),
+                  };
+                  await updateOrg({ ...org, zones: updatedZones });
                 };
 
                 const handleRenameBranch = async (zoneIndex: number, branchIndex: number, branch: any) => {
@@ -1591,7 +1809,7 @@ const Settings: React.FC<SettingsProps> = ({
                           <Layers size={22} className="text-indigo-600" /> Organization Structure
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Manage Directorates, Zones, and Campus Branches with real-time application updates.
+                          Directorates, zones, branches, and church units with live propagation.
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1724,10 +1942,7 @@ const Settings: React.FC<SettingsProps> = ({
                                         onChange={(e) => setEditingZoneName(e.target.value)}
                                         onKeyDown={(e) => {
                                           if (e.key === "Enter") {
-                                            const updatedZones = [...org.zones];
-                                            updatedZones[zIndex] = { ...updatedZones[zIndex], name: editingZoneName.trim() || zone.name };
-                                            updateOrg({ ...org, zones: updatedZones });
-                                            setEditingZoneId(null);
+                                            handleRenameZone(zIndex, zone);
                                           } else if (e.key === "Escape") {
                                             setEditingZoneId(null);
                                           }
@@ -1737,12 +1952,7 @@ const Settings: React.FC<SettingsProps> = ({
                                       />
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          const updatedZones = [...org.zones];
-                                          updatedZones[zIndex] = { ...updatedZones[zIndex], name: editingZoneName.trim() || zone.name };
-                                          updateOrg({ ...org, zones: updatedZones });
-                                          setEditingZoneId(null);
-                                        }}
+                                        onClick={() => handleRenameZone(zIndex, zone)}
                                         className="p-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors shrink-0"
                                         title="Save Zone Name"
                                       >
@@ -1863,16 +2073,29 @@ const Settings: React.FC<SettingsProps> = ({
                                       </button>
                                     </div>
 
-                                    {/* Children Ministries Badges */}
+                                    {/* Children Ministries Badges (toggleable per branch) */}
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      {["I", "K", "LJ", "UJ"].map((c) => (
-                                        <span
-                                          key={c}
-                                          className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-indigo-100 text-indigo-700"
-                                        >
-                                          {c}
-                                        </span>
-                                      ))}
+                                      {(localSettings.churches || ["I", "K", "LJ", "UJ"]).map((c: string) => {
+                                        const branchChurches: string[] = branch.churches && branch.churches.length > 0
+                                          ? branch.churches
+                                          : (localSettings.churches || ["I", "K", "LJ", "UJ"]);
+                                        const active = branchChurches.includes(c);
+                                        return (
+                                          <button
+                                            key={c}
+                                            type="button"
+                                            onClick={() => handleToggleBranchChurch(zIndex, bIndex, c)}
+                                            title={active ? `Active in ${branch.name} (click to toggle)` : `Inactive in ${branch.name} (click to enable)`}
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold transition-all ${
+                                              active
+                                                ? "bg-indigo-100 text-indigo-700 border border-indigo-200"
+                                                : "bg-slate-100 text-slate-400 border border-slate-200 line-through opacity-60 hover:opacity-100"
+                                            }`}
+                                          >
+                                            {c}
+                                          </button>
+                                        );
+                                      })}
                                     </div>
                                   </div>
                                 ))}

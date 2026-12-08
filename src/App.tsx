@@ -42,7 +42,7 @@ import {
   Download,
 } from "lucide-react";
 import { DEFAULT_SETTINGS } from "./constants";
-import { matchesScope, getScopeDisplayLabel } from "./lib/teacherDivision";
+import { matchesScope, getScopeDisplayLabel, formatMemberDisplayName } from "./lib/teacherDivision";
 import { APP_VERSION } from "./version";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ModalPortal } from "./components/ModalPortal";
@@ -116,10 +116,206 @@ const App: React.FC = () => {
 
   useEffect(() => {
     sessionStorage.setItem("activeBranchId", activeBranchId);
-    ;
     // When branch changes, we must refresh the data to re-filter it
     refreshData();
   }, [activeBranchId]);
+
+  const normalizeOrgToken = (val?: string): string =>
+    (val || "").trim().toLowerCase().replace(/\s+hq$/i, "");
+
+  const findOrgBranch = useCallback(
+    (branchVal?: string) => {
+      if (!branchVal) return undefined;
+      const raw = branchVal.trim();
+      const rawLower = raw.toLowerCase();
+      const rawNorm = normalizeOrgToken(raw);
+      const allBranches =
+        data.settings?.organization?.zones?.flatMap((z) => z.branches || []) || [];
+      return allBranches.find(
+        (b) =>
+          b.id === raw ||
+          b.name.trim().toLowerCase() === rawLower ||
+          (rawNorm.length > 0 && normalizeOrgToken(b.name) === rawNorm)
+      );
+    },
+    [data.settings?.organization]
+  );
+
+  const findOrgZone = useCallback(
+    (zoneVal?: string, fallbackBranchVal?: string) => {
+      const zones = data.settings?.organization?.zones || [];
+      if (zoneVal) {
+        const raw = zoneVal.trim().replace(/^ZONE:/i, "");
+        const rawLower = raw.toLowerCase();
+        const direct = zones.find(
+          (z) => z.id === raw || z.name.trim().toLowerCase() === rawLower
+        );
+        if (direct) return direct;
+      }
+      if (fallbackBranchVal) {
+        const matchedBranch = findOrgBranch(fallbackBranchVal);
+        if (matchedBranch) {
+          return zones.find((z) =>
+            (z.branches || []).some((b) => b.id === matchedBranch.id || b.name === matchedBranch.name)
+          );
+        }
+      }
+      return undefined;
+    },
+    [data.settings?.organization, findOrgBranch]
+  );
+
+  const resolveDefaultScopeForUser = useCallback(
+    (user: Member | null) => {
+      if (!user) return "ALL";
+      const role = user.role || "";
+      const normName = (user.name || "").trim().toLowerCase();
+      const isCentral =
+        role === "SUPER_ADMIN" ||
+        role === "ADMIN" ||
+        role === "DIRECTORATE_HEAD" ||
+        normName === "emmanuel gyan" ||
+        normName === "admin" ||
+        normName === "main admin";
+
+      if (role === "ZONAL_HEAD") {
+        const z = findOrgZone(user.zoneId, user.branchId);
+        if (z) return `ZONE:${z.id}`;
+        const b = findOrgBranch(user.branchId);
+        return b ? b.id || b.name : user.branchId || "ALL";
+      }
+
+      if (role === "BRANCH_COORDINATOR") {
+        const b = findOrgBranch(user.branchId);
+        return b ? b.id || b.name : user.branchId || "";
+      }
+
+      if (isCentral) {
+        if (user.branchId) {
+          const b = findOrgBranch(user.branchId);
+          if (b) return b.id || b.name;
+        }
+        if (user.zoneId) {
+          const z = findOrgZone(user.zoneId);
+          if (z) return `ZONE:${z.id}`;
+        }
+        return "ALL";
+      }
+
+      const b = findOrgBranch(user.branchId);
+      return b ? b.id || b.name : user.branchId || "";
+    },
+    [findOrgBranch, findOrgZone]
+  );
+
+  // Keep currentUser synced with live member updates (role, zoneId, branchId, assignedChurch)
+  useEffect(() => {
+    if (!currentUser || !data.members || data.members.length === 0) return;
+    const live = data.members.find((m) => m.id === currentUser.id);
+    if (!live) return;
+    const changed =
+      live.role !== currentUser.role ||
+      live.zoneId !== currentUser.zoneId ||
+      live.branchId !== currentUser.branchId ||
+      live.assignedChurch !== currentUser.assignedChurch ||
+      live.type !== currentUser.type ||
+      live.name !== currentUser.name;
+    if (changed) {
+      setCurrentUser(live);
+      try {
+        sessionStorage.setItem("currentUser", JSON.stringify(live));
+        localStorage.setItem("cmd_current_user", JSON.stringify(live));
+      } catch {}
+    }
+  }, [data.members, currentUser]);
+
+  // Reconcile and enforce activeBranchId per user role and live organization structure
+  useEffect(() => {
+    const zones = data.settings?.organization?.zones || [];
+    if (zones.length === 0) return;
+
+    const role = currentUser?.role || "";
+    const normName = (currentUser?.name || "").trim().toLowerCase();
+    const isCentral =
+      role === "SUPER_ADMIN" ||
+      role === "ADMIN" ||
+      role === "DIRECTORATE_HEAD" ||
+      normName === "emmanuel gyan" ||
+      normName === "admin" ||
+      normName === "main admin";
+
+    // 1. Zonal Head: must stay within their assigned zone (either ZONE:<id> or one of its branches)
+    if (currentUser && role === "ZONAL_HEAD") {
+      const userZone = findOrgZone(currentUser.zoneId, currentUser.branchId);
+      if (userZone) {
+        const zoneScope = `ZONE:${userZone.id}`;
+        if (activeBranchId === zoneScope) return;
+        const matchedBranchInZone = (userZone.branches || []).find((b) => {
+          const matched = findOrgBranch(activeBranchId);
+          return matched && (matched.id === b.id || matched.name === b.name);
+        });
+        if (matchedBranchInZone) {
+          const canonical = matchedBranchInZone.id || matchedBranchInZone.name;
+          if (activeBranchId !== canonical) setActiveBranchId(canonical);
+          return;
+        }
+        setActiveBranchId(zoneScope);
+        return;
+      }
+    }
+
+    // 2. Branch Coordinator: strictly locked to their assigned branch (canonical id/name)
+    if (currentUser && role === "BRANCH_COORDINATOR") {
+      const userBranch = findOrgBranch(currentUser.branchId);
+      if (userBranch) {
+        const canonical = userBranch.id || userBranch.name;
+        if (activeBranchId !== canonical) setActiveBranchId(canonical);
+        return;
+      }
+    }
+
+    // 3. Central Leadership (Super Admin, Admin, Directorate Head)
+    if (currentUser && isCentral) {
+      if (!activeBranchId) {
+        setActiveBranchId(resolveDefaultScopeForUser(currentUser));
+        return;
+      }
+      if (activeBranchId === "ALL") return;
+      if (activeBranchId.startsWith("ZONE:")) {
+        const z = findOrgZone(activeBranchId);
+        if (!z) {
+          setActiveBranchId("ALL");
+        } else if (activeBranchId !== `ZONE:${z.id}`) {
+          setActiveBranchId(`ZONE:${z.id}`);
+        }
+        return;
+      }
+      const b = findOrgBranch(activeBranchId);
+      if (!b) {
+        setActiveBranchId("ALL");
+      } else {
+        const canonical = b.id || b.name;
+        if (activeBranchId !== canonical) setActiveBranchId(canonical);
+      }
+      return;
+    }
+
+    // 4. Other roles (Shepherd / Volunteer): canonicalize branch if set
+    if (activeBranchId && activeBranchId !== "ALL" && !activeBranchId.startsWith("ZONE:")) {
+      const b = findOrgBranch(activeBranchId);
+      if (b) {
+        const canonical = b.id || b.name;
+        if (activeBranchId !== canonical) setActiveBranchId(canonical);
+      }
+    }
+  }, [
+    data.settings?.organization,
+    currentUser,
+    activeBranchId,
+    findOrgBranch,
+    findOrgZone,
+    resolveDefaultScopeForUser,
+  ]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -255,12 +451,13 @@ const App: React.FC = () => {
           const savedUser = JSON.parse(savedUserRaw);
           if (savedUser && savedUser.id) {
             setCurrentUser(savedUser);
-            if (savedUser.branchId) {
-              setActiveBranchId(savedUser.branchId);
+            const initialScope = resolveDefaultScopeForUser(savedUser);
+            if (initialScope) {
+              setActiveBranchId(initialScope);
             }
             if (savedUser.role === "TEACHER") {
               setActiveChurch(savedUser.assignedChurch as Church);
-            } else if (savedUser.role === "BRANCH_COORDINATOR") {
+            } else if (savedUser.role === "BRANCH_COORDINATOR" || savedUser.role === "ZONAL_HEAD") {
               setActiveChurch("All");
             } else {
               setActiveChurch("CM");
@@ -420,12 +617,11 @@ const App: React.FC = () => {
     } catch (e) {
       console.warn("Storage quota exceeded", e);
     }
-    if (user.branchId) {
-      setActiveBranchId(user.branchId);
-    }
+    const initialScope = resolveDefaultScopeForUser(user);
+    setActiveBranchId(initialScope);
     if (user.role === "TEACHER") {
       setActiveChurch(user.assignedChurch as Church);
-    } else if (user.role === "BRANCH_COORDINATOR") {
+    } else if (user.role === "BRANCH_COORDINATOR" || user.role === "ZONAL_HEAD") {
       setActiveChurch("All");
     } else {
       setActiveChurch("CM");
@@ -477,53 +673,31 @@ const App: React.FC = () => {
           currentUser.role === "DIRECTORATE_HEAD" ||
           isSuperAdminUser
         ) {
-          // If viewing a specific branch scope, allow filtering or show all
+          // If viewing a specific branch or zone scope, strictly isolate notifications
           if (activeBranchId && activeBranchId !== "ALL") {
-            if (activeBranchId.startsWith("ZONE:")) {
-              const targetZoneId = activeBranchId.replace("ZONE:", "");
-              const zone = data.settings.organization?.zones?.find((z) => z.id === targetZoneId);
-              const branchIds = (zone?.branches || []).flatMap((b) => [b.id, b.name].filter(Boolean));
-              return (
-                n.branchId === "ALL" ||
-                !n.branchId ||
-                n.zoneId === targetZoneId ||
-                branchIds.includes(n.branchId)
-              );
-            }
-            return (
-              n.branchId === "ALL" ||
-              !n.branchId ||
-              n.branchId === activeBranchId ||
-              n.branchId.trim().toLowerCase() === activeBranchId.trim().toLowerCase()
-            );
+            return matchesScope(n, activeBranchId, data.settings.organization);
           }
           return true;
         }
 
-        // 2. Zonal Head: Activities inside their assigned zone
+        // 2. Zonal Head: Activities inside their assigned zone and all its branches
         if (currentUser.role === "ZONAL_HEAD") {
-          const userZoneId = currentUser.zoneId;
-          if (!userZoneId) return true;
-          if (n.zoneId && n.zoneId === userZoneId) return true;
-          const zone = data.settings.organization?.zones?.find((z) => z.id === userZoneId);
-          const branchIds = (zone?.branches || []).flatMap((b) => [b.id, b.name].filter(Boolean));
-          return (
-            n.branchId === "ALL" ||
-            !n.branchId ||
-            (n.branchId && branchIds.includes(n.branchId))
-          );
+          const userZone = findOrgZone(currentUser.zoneId, currentUser.branchId);
+          const scope = activeBranchId && activeBranchId !== "ALL"
+            ? activeBranchId
+            : userZone
+              ? `ZONE:${userZone.id}`
+              : currentUser.branchId;
+          if (!scope) return true;
+          return matchesScope(n, scope, data.settings.organization);
         }
 
-        // 3. Branch Coordinator: Activities inside their branch
+        // 3. Branch Coordinator: Activities inside their assigned branch
         if (currentUser.role === "BRANCH_COORDINATOR") {
-          const userBranch = currentUser.branchId;
-          if (!userBranch) return true;
-          const matchBranch =
-            n.branchId === "ALL" ||
-            !n.branchId ||
-            n.branchId === userBranch ||
-            n.branchId.trim().toLowerCase() === userBranch.trim().toLowerCase();
-          return matchBranch;
+          const userBranch = findOrgBranch(currentUser.branchId);
+          const scope = userBranch ? userBranch.id || userBranch.name : currentUser.branchId;
+          if (!scope) return true;
+          return matchesScope(n, scope, data.settings.organization);
         }
 
         // 4. Teacher & Volunteer: Activities matching their assigned church class or branch
@@ -709,7 +883,7 @@ const App: React.FC = () => {
           const dueSoonKids = (data.members || []).filter((m) => {
             const rawDob = m.birthDate || (m as any).dob;
             if (!rawDob || m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED) return false;
-            if (["Teacher", "Helper", "Volunteer"].includes(m.type) || m.type === MemberType.TEACHER || (m.role && m.role !== "NONE")) return false;
+            if (["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) || m.type === MemberType.TEACHER || (m.role && m.role !== "NONE")) return false;
             const memberChurch = m.assignedChurch || "";
             if (targetChurch !== "ALL" && memberChurch !== targetChurch) return false;
             const rule = ageLimits[memberChurch];
@@ -745,7 +919,7 @@ const App: React.FC = () => {
     if (!data.attendance || data.attendance.length === 0) return [];
 
     const filtered = data.attendance.filter((r) =>
-      matchesScope(r, activeBranchId, data.settings.organization)
+      matchesScope(r, activeBranchId, data.settings.organization, data.members)
     );
 
     const grouped = filtered.reduce((acc, curr) => {
@@ -1116,7 +1290,7 @@ const App: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <div className="w-2 h-2 rounded-full bg-green-500"></div>
                   <div className="text-xs text-slate-400 font-medium truncate">
-                    {currentUser.name}
+                    {formatMemberDisplayName(currentUser)}
                   </div>
                 </div>
                 <button
@@ -1256,11 +1430,16 @@ const App: React.FC = () => {
                         {data.settings.organization.zones
                           .filter((z) => {
                             if (currentUser.role === "SUPER_ADMIN" || currentUser.role === "ADMIN" || currentUser.role === "DIRECTORATE_HEAD" || isSuperAdminUser) return true;
-                            if (currentUser.role === "ZONAL_HEAD") return !currentUser.zoneId || z.id === currentUser.zoneId;
+                            if (currentUser.role === "ZONAL_HEAD") {
+                              const myZone = findOrgZone(currentUser.zoneId, currentUser.branchId);
+                              return !myZone || z.id === myZone.id;
+                            }
                             if (currentUser.role === "BRANCH_COORDINATOR") {
+                              const myBranch = findOrgBranch(currentUser.branchId);
+                              const myZone = findOrgZone(currentUser.zoneId, currentUser.branchId);
                               return (
-                                (currentUser.zoneId && z.id === currentUser.zoneId) ||
-                                z.branches?.some((b) => b.id === currentUser.branchId || b.name === currentUser.branchId)
+                                (myZone && z.id === myZone.id) ||
+                                (myBranch && z.branches?.some((b) => b.id === myBranch.id || b.name === myBranch.name))
                               );
                             }
                             return true;
@@ -1273,11 +1452,8 @@ const App: React.FC = () => {
                               {(zone.branches || [])
                                 .filter((b) => {
                                   if (currentUser.role === "BRANCH_COORDINATOR") {
-                                    return (
-                                      !currentUser.branchId ||
-                                      b.id === currentUser.branchId ||
-                                      b.name === currentUser.branchId
-                                    );
+                                    const myBranch = findOrgBranch(currentUser.branchId);
+                                    return !myBranch || b.id === myBranch.id || b.name === myBranch.name;
                                   }
                                   return true;
                                 })
@@ -1339,11 +1515,16 @@ const App: React.FC = () => {
                           {data.settings.organization.zones
                             .filter((z) => {
                               if (currentUser.role === "SUPER_ADMIN" || currentUser.role === "ADMIN" || currentUser.role === "DIRECTORATE_HEAD" || isSuperAdminUser) return true;
-                              if (currentUser.role === "ZONAL_HEAD") return !currentUser.zoneId || z.id === currentUser.zoneId;
+                              if (currentUser.role === "ZONAL_HEAD") {
+                                const myZone = findOrgZone(currentUser.zoneId, currentUser.branchId);
+                                return !myZone || z.id === myZone.id;
+                              }
                               if (currentUser.role === "BRANCH_COORDINATOR") {
+                                const myBranch = findOrgBranch(currentUser.branchId);
+                                const myZone = findOrgZone(currentUser.zoneId, currentUser.branchId);
                                 return (
-                                  (currentUser.zoneId && z.id === currentUser.zoneId) ||
-                                  z.branches?.some((b) => b.id === currentUser.branchId || b.name === currentUser.branchId)
+                                  (myZone && z.id === myZone.id) ||
+                                  (myBranch && z.branches?.some((b) => b.id === myBranch.id || b.name === myBranch.name))
                                 );
                               }
                               return true;
@@ -1356,11 +1537,8 @@ const App: React.FC = () => {
                                 {(zone.branches || [])
                                   .filter((b) => {
                                     if (currentUser.role === "BRANCH_COORDINATOR") {
-                                      return (
-                                        !currentUser.branchId ||
-                                        b.id === currentUser.branchId ||
-                                        b.name === currentUser.branchId
-                                      );
+                                      const myBranch = findOrgBranch(currentUser.branchId);
+                                      return !myBranch || b.id === myBranch.id || b.name === myBranch.name;
                                     }
                                     return true;
                                   })
@@ -1453,7 +1631,7 @@ const App: React.FC = () => {
                       Session
                     </p>
                     <p className="text-sm font-bold text-slate-700">
-                      {currentUser.name}
+                      {formatMemberDisplayName(currentUser)}
                     </p>
                   </div>
                 </div>

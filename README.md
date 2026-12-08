@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.10.0-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Ensemble%20Forecast%20Engine-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.12.4-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Ministerial%20Roles%20%2B%20Profile%20Alerts-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 
@@ -81,14 +81,17 @@ The application uses a local-first, cloud-synchronized architecture designed for
 ### Attendance Taker (`AttendanceTaker.tsx`)
 - **Service Intelligence**: Supports Sunday services (`Joy`, `Enlargement`, `Special`), Wednesday shepherd meetings (`LC Live`), and custom event days.
 - **Smart Paste**: Recognizes church headings (`I`, `K`, `LJ`, `UJ Church Attendance`) and category headings (`Members`, `FNFs`, `First Timers`, `Teachers`), routes attendees to their detected church and role, and automatically ignores names already marked for that day while showing their existence.
+- **Sunday Attendance Auto-Prefill**: Automatically pre-populates unmarked Sunday rosters based on configurable lookback periods (**Weeks**, **Months**, **Quarter**, or **Yearly**) and minimum Sunday appearances set in Settings, with a one-tap clear banner and strict protection for saved records.
 - **First Timer Capture and Automation**: Records Name, Gender, Parent Contact, and Location; automatically promotes First Timers to `FNF` on their second attendance.
 - **Status-Scoped Save Counter**: Displays the exact attendance count for the active status filter and total attendance when viewing all statuses.
 
 ### People Hub (`MembersList.tsx`)
 - **First-Record Yearly Attendance**: Calculates each child's yearly attendance from their first attended session of the year while pausing un-attended sessions during configured vacation windows.
 - **Interactive Attendance History**: Displays all sessions since the child's first record with clickable monthly bars to filter records by month.
-- **Bulk Operations**: Supports bulk registration, role and status modification, gender assignment, branch assignment, and 0ms archiving.
-- **Same-Day Transfer Reconciliation**: Moving a marked child to another church automatically transfers their same-day attendance record to the new church and removes it from the previous church.
+- **Desktop and Mobile Multi-Selection and Bulk Operations**: Supports Select All, per-card checkboxes on mobile, and a viewport-anchored sliding bulk action bar for bulk registration, role and status modification, gender assignment, branch assignment, and 0ms archiving or deletion.
+- **Ministerial Shepherd Role Categories**: Supports `Pastor`, `Rev.`, and `Bishop` in the Shepherd Role Category (`MemberType`) across People Hub, Bulk Modify, Attendance, Dashboard, Analytics, Outreach, Shepherd Allocation, and Reports, automatically prefixing titles in People Hub and Reports while keeping login title-free.
+- **Incomplete Child Profile Alerts**: Detects children missing DOB, Parent Contact, or Gender, displaying a summary alert bar, a one-tap **Filter Incomplete** toggle, and clickable missing-field badges that open the profile editor.
+- **Same-Day Transfer Reconciliation and UJ-to-Teens Graduation**: Moving a marked child to another church transfers their same-day attendance record automatically; transferring a UJ child to **Teens** records the graduation and automatically archives the profile since they have moved outside Children's Ministry.
 
 ### Outreach Hub (`OutreachHub.tsx`)
 - **Visitation and Calls**: Generates and tracks weekly visit and phone follow-up schedules across allocated `Member` children.
@@ -102,9 +105,10 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **Shepherd Division**: Displays balanced member allocations scoped by role and church.
 
 ### Settings and Configuration (`Settings.tsx`)
-- **Components and Attendance**: Configures FNF grouping, annual attendance days, badge counters, and PWA notification schedules.
-- **Shepherd Allocations**: Visual manager for assigning children and household clusters to shepherds.
-- **Organization and RBAC**: Manages zones, branches, theme palettes, and granular role permissions.
+- **Components and Attendance**: Configures FNF grouping, annual attendance days, Sunday Attendance Auto-Prefill (Weeks, Months, Quarter, Yearly), badge counters, and PWA notification schedules.
+- **Shepherd Allocations (`ShepherdAllocationManager.tsx`)**: Redesigned pastoral allocation workspace with coverage progress bar, per-shepherd capacity meters, load status filters (`All`, `High`, `Balanced`, `Open`), household linking, and side-by-side direct transfer mode.
+- **Organization Structure and Role-Scoped Isolation**: Manages directorates, zones, branches, and per-branch church units with live cascading updates, canonical scope matching for Zonal Heads (entire zone and all its branches), Branch Coordinators (assigned branch), and Admins (branch, zone, or full directorate), and strict isolation so empty locations never display records from other branches or zones.
+- **RBAC and Theme Palettes**: Configures granular role permissions and dynamic church color palettes.
 
 ### Ministry App Suite Switcher (`AppSuiteSwitcher.tsx`)
 - Provides a 9-dot header switcher and launcher view to move between **Children's Ministry Attendance**, **Watchman**, and **Save N Know** inside one workspace.

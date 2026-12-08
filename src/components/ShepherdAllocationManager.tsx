@@ -13,7 +13,12 @@ import {
   isFnfOrVisitor,
   isExplicitlySolo,
   isExplicitlyLinkedFamily,
+  matchesScope,
+  getScopeDisplayLabel,
+  getBranchDisplayName,
+  formatMemberDisplayName,
 } from "../lib/teacherDivision";
+import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import {
   Users,
   UserCheck,
@@ -131,11 +136,15 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
   });
 
   useEffect(() => {
-    if (isShepherdScoped && userMember.branchId && branchFilter !== userMember.branchId) {
-      setBranchFilter(userMember.branchId);
+    if (isShepherdScoped && userMember.branchId) {
+      if (branchFilter !== userMember.branchId) setBranchFilter(userMember.branchId);
+    } else {
+      const next = activeBranchId || "ALL";
+      if (branchFilter !== next) setBranchFilter(next);
     }
-  }, [isShepherdScoped, userMember.branchId, branchFilter]);
+  }, [isShepherdScoped, userMember.branchId, activeBranchId, branchFilter]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [loadFilter, setLoadFilter] = useState<"ALL" | "OVER" | "UNDER" | "BALANCED">("ALL");
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isSavingToDb, setIsSavingToDb] = useState(false);
@@ -167,8 +176,13 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
 
   // Eligible shepherds in the selected church
   const eligibleShepherds = useMemo(() => {
-    return getEligibleShepherdsForChurch(selectedChurch, workingMembers, branchFilter);
-  }, [selectedChurch, workingMembers, branchFilter]);
+    return getEligibleShepherdsForChurch(
+      selectedChurch,
+      workingMembers,
+      branchFilter,
+      data.settings?.organization
+    );
+  }, [selectedChurch, workingMembers, branchFilter, data.settings?.organization]);
 
   // Default side-by-side shepherds when eligibleShepherds load
   useEffect(() => {
@@ -189,8 +203,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
   const churchChildren = useMemo(() => {
     return workingMembers.filter((m) => {
       const matchChurch = m.assignedChurch === selectedChurch;
-      const matchBranch =
-        !branchFilter || branchFilter === "ALL" || m.branchId === branchFilter;
+      const matchBranch = matchesScope(m, branchFilter, data.settings?.organization);
       return (
         matchChurch &&
         matchBranch &&
@@ -200,7 +213,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
         !isFnfOrVisitor(m)
       );
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [selectedChurch, workingMembers, branchFilter]);
+  }, [selectedChurch, workingMembers, branchFilter, data.settings?.organization]);
 
   // Map of shepherdId -> list of assigned children
   const allocationsMap = useMemo(() => {
@@ -455,7 +468,8 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
     const { updatedMembers } = autoAllocateChildrenForChurch(
       selectedChurch,
       workingMembers,
-      branchFilter
+      branchFilter,
+      data.settings?.organization
     );
 
     setRecentMove({
@@ -564,161 +578,281 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
     ? (allocationsMap.get(rightShepherd.id) || []).filter(matchesSearch)
     : [];
 
+  const assignedCount = totalChildren - unassignedChildren.length;
+  const coveragePct = totalChildren > 0 ? Math.round((assignedCount / totalChildren) * 100) : 100;
+  const scopeLabel = getScopeDisplayLabel(branchFilter, data.settings?.organization);
+
+  const filteredShepherds = useMemo(() => {
+    return eligibleShepherds.filter((shepherd) => {
+      const count = allocationsMap.get(shepherd.id)?.length || 0;
+      const isOver = count > targetPerShepherd + 1;
+      const isUnder = count < Math.max(1, targetPerShepherd - 1);
+      if (loadFilter === "OVER" && !isOver) return false;
+      if (loadFilter === "UNDER" && !isUnder) return false;
+      if (loadFilter === "BALANCED" && (isOver || isUnder)) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchesShepherd = shepherd.name.toLowerCase().includes(q);
+        const matchesAnyChild = (allocationsMap.get(shepherd.id) || []).some(matchesSearch);
+        return matchesShepherd || matchesAnyChild;
+      }
+      return true;
+    });
+  }, [eligibleShepherds, allocationsMap, targetPerShepherd, loadFilter, searchQuery]);
+
   return (
-    <div className="space-y-6">
-      {/* Top Header & Global Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-        <div>
-          <h3 className="text-xl font-extrabold text-slate-900 flex items-center gap-2 flex-wrap">
-            <Users className="text-indigo-600" size={24} />
-            <span>Shepherd Allocation Manager</span>
-            {isShepherdScoped && (
-              <span className="text-xs font-black text-purple-700 bg-purple-100 px-2.5 py-1 rounded-xl border border-purple-200 shadow-2xs">
-                {CHURCH_NAMES[selectedChurch] || selectedChurch} Church
-              </span>
-            )}
-          </h3>
-          <p className="text-xs text-slate-500 font-medium mt-1">
-            {isShepherdScoped
-              ? `Viewing children and shepherds assigned to ${CHURCH_NAMES[selectedChurch] || selectedChurch} Church department.`
-              : "Organize and transfer children between shepherds with live capacity feedback. Changes auto-save and reflect everywhere."}
-          </p>
-        </div>
-
-        {/* Action Controls & Live Auto-Save Status */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {isSavingToDb ? (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-700 rounded-xl text-xs font-bold animate-pulse">
-              <RefreshCw size={13} className="animate-spin text-amber-600" />
-              <span>Saving...</span>
-            </div>
-          ) : lastSavedTime || saveSuccess ? (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-bold shadow-2xs">
-              <CheckCircle2 size={14} className="text-emerald-600" />
-              <span>Auto-Saved {lastSavedTime ? `(${lastSavedTime})` : ""}</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 text-slate-500 rounded-xl text-xs font-medium">
-              <CheckCircle2 size={13} className="text-slate-400" />
-              <span>Synced</span>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={handleAutoAllocate}
-            disabled={isSavingToDb}
-            className="px-3.5 py-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 disabled:opacity-50"
-            title="Automatically distribute all children equally while keeping siblings together"
-          >
-            <Sparkles size={15} className="text-indigo-600" /> Auto-Allocate
-          </button>
-
-          <button
-            type="button"
-            onClick={() => persistChanges(workingMembers)}
-            disabled={isSavingToDb}
-            className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 disabled:opacity-50"
-            title="Force refresh & sync current allocations with cloud database"
-          >
-            <RefreshCw size={14} className={isSavingToDb ? "animate-spin text-indigo-600" : "text-slate-500"} />
-            <span>Sync</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Church Selector, View Mode Switcher, and Search Filter */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-        {/* Church tabs */}
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-2xl overflow-x-auto hide-scrollbar">
-          {availableChurches.map((church) => {
-            const count = workingMembers.filter(
-              (m) =>
-                m.assignedChurch === church &&
-                m.status !== MemberStatus.ARCHIVED &&
-                m.status !== MemberStatus.TRANSFERRED &&
-                !isStaffOrTeacher(m)
-            ).length;
-            const isSelected = selectedChurch === church;
-
-            return (
-              <button
-                key={church}
-                type="button"
-                onClick={() => {
-                  if (isShepherdScoped) return;
-                  setSelectedChurch(church);
-                  setSearchQuery("");
-                }}
-                disabled={isShepherdScoped}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 ${isSelected
-                  ? "bg-white text-indigo-700 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
-                  } ${isShepherdScoped ? "cursor-default" : ""}`}
-              >
-                <span>{CHURCH_NAMES[church] || church}</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${isSelected
-                    ? "bg-indigo-100 text-indigo-800"
-                    : "bg-slate-200 text-slate-600"
-                    }`}
-                >
-                  {count}
-                </span>
-                {isShepherdScoped && (
-                  <span className="text-[10px] font-extrabold text-purple-700 bg-purple-100/90 px-1.5 py-0.5 rounded-md border border-purple-200 shadow-2xs">
-                    Your Church
+    <div className="space-y-5">
+      {/* Top Header and Actions */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <Users size={20} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                    Shepherd Allocation
+                  </h3>
+                  <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200/80">
+                    {scopeLabel}
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* View Mode Toggle & Search */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/60">
-            <button
-              type="button"
-              onClick={() => setViewMode("GRID")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${viewMode === "GRID"
-                ? "bg-white text-indigo-700 shadow-xs"
-                : "text-slate-500 hover:text-slate-700"
-                }`}
-            >
-              <Grid size={13} />
-              <span>All Shepherds</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("SIDE_BY_SIDE")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${viewMode === "SIDE_BY_SIDE"
-                ? "bg-indigo-600 text-white shadow-xs"
-                : "text-slate-500 hover:text-slate-700"
-                }`}
-            >
-              <Columns size={13} />
-              <span>Transfer Mode (Side-by-Side)</span>
-            </button>
+                  {isShepherdScoped && (
+                    <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200">
+                      {CHURCH_NAMES[selectedChurch] || selectedChurch} Church
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Balance children and households across shepherds with instant cloud sync.
+                </p>
+              </div>
+            </div>
           </div>
 
-          <div className="relative min-w-[200px] flex-1 sm:flex-initial">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search names or phones..."
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none placeholder:text-slate-400"
-            />
+          {/* Live Status and Primary Actions */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {isSavingToDb ? (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 text-amber-700 rounded-xl text-xs font-bold animate-pulse">
+                <RefreshCw size={13} className="animate-spin text-amber-600" />
+                <span>Saving...</span>
+              </div>
+            ) : lastSavedTime || saveSuccess ? (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs font-bold">
+                <CheckCircle2 size={14} className="text-emerald-600" />
+                <span>Saved {lastSavedTime ? lastSavedTime : ""}</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 text-slate-500 rounded-xl text-xs font-semibold">
+                <CheckCircle2 size={13} className="text-emerald-500" />
+                <span>Synced</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleAutoAllocate}
+              disabled={isSavingToDb || eligibleShepherds.length === 0 || totalChildren === 0}
+              className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-all flex items-center gap-1.5 shadow-sm shadow-indigo-200 active:scale-95 disabled:opacity-40"
+              title="Automatically distribute all children equally while keeping siblings together"
+            >
+              <Sparkles size={14} /> Auto-Balance
+            </button>
+
+            <button
+              type="button"
+              onClick={() => persistChanges(workingMembers)}
+              disabled={isSavingToDb}
+              className="px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl transition-all flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
+              title="Force sync allocations with cloud database"
+            >
+              <RefreshCw size={13} className={isSavingToDb ? "animate-spin text-indigo-600" : "text-slate-500"} />
+              <span className="hidden sm:inline">Sync</span>
+            </button>
+          </div>
+        </div>
+
+        {/* KPI Overview + Coverage Progress Bar */}
+        <div className="space-y-3 pt-1">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="bg-slate-50/90 border border-slate-200/70 rounded-2xl p-3.5">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Children</span>
+              <div className="text-2xl font-black text-slate-900 mt-0.5">{totalChildren}</div>
+              <span className="text-[11px] text-slate-500 font-medium">{CHURCH_NAMES[selectedChurch] || selectedChurch} Church</span>
+            </div>
+
+            <div className="bg-indigo-50/50 border border-indigo-100 rounded-2xl p-3.5">
+              <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider">Shepherds</span>
+              <div className="text-2xl font-black text-indigo-800 mt-0.5">{totalShepherds}</div>
+              <span className="text-[11px] text-indigo-600/80 font-medium">Active care team</span>
+            </div>
+
+            <div className="bg-purple-50/50 border border-purple-100 rounded-2xl p-3.5">
+              <span className="text-[10px] font-bold text-purple-500 uppercase tracking-wider">Target Ratio</span>
+              <div className="text-2xl font-black text-purple-800 mt-0.5">
+                ~{targetPerShepherd}
+                <span className="text-xs font-semibold text-purple-500 ml-1">/ shepherd</span>
+              </div>
+              <span className="text-[11px] text-purple-600/80 font-medium">Balanced quota</span>
+            </div>
+
+            <div className={`rounded-2xl p-3.5 border ${unassignedChildren.length > 0 ? "bg-amber-50/70 border-amber-200" : "bg-emerald-50/60 border-emerald-100"}`}>
+              <span className={`text-[10px] font-bold uppercase tracking-wider ${unassignedChildren.length > 0 ? "text-amber-600" : "text-emerald-600"}`}>
+                Unassigned
+              </span>
+              <div className={`text-2xl font-black mt-0.5 ${unassignedChildren.length > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                {unassignedChildren.length}
+              </div>
+              <span className={`text-[11px] font-medium ${unassignedChildren.length > 0 ? "text-amber-700/80" : "text-emerald-700/80"}`}>
+                {unassignedChildren.length === 0 ? "Full coverage" : "Awaiting placement"}
+              </span>
+            </div>
+          </div>
+
+          {/* Coverage Bar */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>Allocation Coverage</span>
+              <span className={coveragePct === 100 ? "text-emerald-600" : "text-indigo-600"}>
+                {assignedCount} of {totalChildren} assigned ({coveragePct}%)
+              </span>
+            </div>
+            <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  coveragePct === 100 ? "bg-emerald-500" : "bg-indigo-500"
+                }`}
+                style={{ width: `${coveragePct}%` }}
+              />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Live Recent Movement Banner (Visual Clarity) */}
+      {/* Controls Bar: Church Selector, View Switcher, Capacity Filter, Search */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          {/* Smooth Church Selector */}
+          <SmoothHorizontalMenu
+            storageKey="shepherd_alloc_church_tabs"
+            activeId={selectedChurch}
+            className="flex items-center gap-1.5 bg-white border border-slate-200/80 p-1.5 rounded-2xl shadow-2xs"
+          >
+            {availableChurches.map((church) => {
+              const count = workingMembers.filter(
+                (m) =>
+                  m.assignedChurch === church &&
+                  matchesScope(m, branchFilter, data.settings?.organization) &&
+                  m.status !== MemberStatus.ARCHIVED &&
+                  m.status !== MemberStatus.TRANSFERRED &&
+                  !isStaffOrTeacher(m) &&
+                  !isFnfOrVisitor(m)
+              ).length;
+              const isSelected = selectedChurch === church;
+
+              return (
+                <button
+                  key={church}
+                  data-menu-id={church}
+                  type="button"
+                  onClick={() => {
+                    if (isShepherdScoped) return;
+                    setSelectedChurch(church);
+                    setSearchQuery("");
+                    setLoadFilter("ALL");
+                  }}
+                  disabled={isShepherdScoped}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-2 shrink-0 ${
+                    isSelected
+                      ? "bg-indigo-600 text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                  } ${isShepherdScoped ? "cursor-default" : ""}`}
+                >
+                  <span>{CHURCH_NAMES[church] || church}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                      isSelected ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </SmoothHorizontalMenu>
+
+          {/* View Mode, Load Filter, Search */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setViewMode("GRID")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  viewMode === "GRID"
+                    ? "bg-indigo-50 text-indigo-700"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                <Grid size={13} />
+                <span>Roster Grid</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("SIDE_BY_SIDE")}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  viewMode === "SIDE_BY_SIDE"
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                <Columns size={13} />
+                <span>Transfer</span>
+              </button>
+            </div>
+
+            {viewMode === "GRID" && (
+              <div className="flex items-center bg-white p-1 rounded-xl border border-slate-200/80 shadow-2xs gap-0.5">
+                {([
+                  { id: "ALL", label: "All" },
+                  { id: "OVER", label: "High" },
+                  { id: "BALANCED", label: "Balanced" },
+                  { id: "UNDER", label: "Open" },
+                ] as const).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setLoadFilter(f.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                      loadFilter === f.id
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-500 hover:bg-slate-100"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="relative min-w-[190px] flex-1 sm:flex-initial">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search child or shepherd..."
+                className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none placeholder:text-slate-400 shadow-2xs"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Recent Movement Banner */}
       {recentMove && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 shadow-2xs flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -733,7 +867,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
               <span className="font-bold text-emerald-700 underline decoration-emerald-400">{recentMove.toShepherdName}</span>
               {recentMove.count > 1 && (
                 <span className="ml-2 font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full text-[10px]">
-                  {recentMove.count} family members together
+                  {recentMove.count} family members
                 </span>
               )}
             </div>
@@ -742,57 +876,13 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
           <button
             type="button"
             onClick={handleUndoRecentMove}
-            className="px-3 py-1 bg-white hover:bg-emerald-100/70 text-emerald-700 border border-emerald-300 rounded-xl text-xs font-bold transition-all shadow-2xs flex items-center gap-1 shrink-0 active:scale-95"
+            className="px-3 py-1.5 bg-white hover:bg-emerald-100/70 text-emerald-700 border border-emerald-300 rounded-xl text-xs font-bold transition-all shadow-2xs flex items-center gap-1 shrink-0 active:scale-95"
             title="Revert this move"
           >
             <Undo2 size={12} /> Undo
           </button>
         </div>
       )}
-
-      {/* Quota & Balance Overview Banner */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-gradient-to-br from-indigo-50/60 via-purple-50/40 to-slate-50 border border-indigo-100/80 rounded-2xl p-4 shadow-2xs">
-        <div className="space-y-0.5">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            Total Children
-          </span>
-          <div className="text-xl font-black text-slate-800">{totalChildren}</div>
-          <p className="text-[10px] text-slate-500 font-medium">In {selectedChurch}</p>
-        </div>
-
-        <div className="space-y-0.5">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            Eligible Shepherds
-          </span>
-          <div className="text-xl font-black text-indigo-700">{totalShepherds}</div>
-          <p className="text-[10px] text-slate-500 font-medium">Active</p>
-        </div>
-
-        <div className="space-y-0.5">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            Target Quota
-          </span>
-          <div className="text-xl font-black text-purple-700">
-            ~{targetPerShepherd} <span className="text-xs font-normal text-slate-500">per shepherd</span>
-          </div>
-          <p className="text-[10px] text-slate-500 font-medium">Balanced capacity</p>
-        </div>
-
-        <div className="space-y-0.5">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            Unassigned
-          </span>
-          <div
-            className={`text-xl font-black ${unassignedChildren.length > 0 ? "text-amber-600" : "text-emerald-600"
-              }`}
-          >
-            {unassignedChildren.length}
-          </div>
-          <p className="text-[10px] text-slate-500 font-medium">
-            {unassignedChildren.length === 0 ? "All placed" : "Needs assignment"}
-          </p>
-        </div>
-      </div>
 
       {/* Unassigned Children Section (if any exist) */}
       {unassignedChildren.length > 0 && (
@@ -948,7 +1038,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
                 >
                   {eligibleShepherds.map((s) => (
                     <option key={s.id} value={s.id} disabled={s.id === rightShepherdId}>
-                      {s.name} ({allocationsMap.get(s.id)?.length || 0} children)
+                      {formatMemberDisplayName(s)} ({allocationsMap.get(s.id)?.length || 0} children)
                     </option>
                   ))}
                 </select>
@@ -1104,7 +1194,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
                 >
                   {eligibleShepherds.map((s) => (
                     <option key={s.id} value={s.id} disabled={s.id === leftShepherdId}>
-                      {s.name} ({allocationsMap.get(s.id)?.length || 0} children)
+                      {formatMemberDisplayName(s)} ({allocationsMap.get(s.id)?.length || 0} children)
                     </option>
                   ))}
                 </select>
@@ -1251,7 +1341,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {eligibleShepherds.map((shepherd) => {
+              {filteredShepherds.map((shepherd) => {
                 const assignedChildren = (allocationsMap.get(shepherd.id) || []).filter(
                   matchesSearch
                 );
@@ -1261,88 +1351,117 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
                 const isUnder = totalCount < Math.max(1, targetPerShepherd - 1);
                 const isBalanced = !isOver && !isUnder;
 
+                const accentBar = isBalanced
+                  ? "bg-emerald-500"
+                  : isOver
+                    ? "bg-amber-500"
+                    : "bg-sky-500";
+                const loadLabel = isBalanced ? "Balanced" : isOver ? "Above Target" : "Open Slots";
                 const badgeBg = isBalanced
                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                   : isOver
                     ? "bg-amber-50 text-amber-700 border-amber-200"
-                    : "bg-blue-50 text-blue-700 border-blue-200";
+                    : "bg-sky-50 text-sky-700 border-sky-200";
+                const capacityRatio = targetPerShepherd > 0 ? Math.min(100, Math.round((totalCount / targetPerShepherd) * 100)) : 0;
 
                 return (
                   <div
                     key={shepherd.id}
-                    className="bg-white rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow flex flex-col overflow-hidden"
+                    className="bg-white rounded-3xl border border-slate-200/80 shadow-xs hover:shadow-md hover:border-indigo-200/80 transition-all flex flex-col overflow-hidden"
                   >
-                    {/* Shepherd Header (Clean Light Styling, No Heavy Background) */}
-                    <div className="p-4 bg-white border-b border-slate-100 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative shrink-0">
-                          <MemberAvatar member={shepherd} size="md" className="ring-2 ring-purple-100" />
-                          <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-purple-600 border-2 border-white flex items-center justify-center text-white shadow-2xs">
-                            <ShieldCheck size={10} />
+                    {/* Top Capacity Accent Stripe */}
+                    <div className={`h-1.5 w-full ${accentBar}`} />
+
+                    {/* Shepherd Header */}
+                    <div className="p-4 bg-white border-b border-slate-100 space-y-3">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative shrink-0">
+                            <MemberAvatar member={shepherd} size="md" className="ring-2 ring-indigo-100" />
+                            <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 border-2 border-white flex items-center justify-center text-white shadow-2xs">
+                              <ShieldCheck size={9} />
+                            </div>
+                          </div>
+
+                          <div className="min-w-0">
+                            <h4 className="font-extrabold text-sm text-slate-900 leading-snug break-normal whitespace-normal">
+                              {formatMemberDisplayName(shepherd)}
+                            </h4>
+                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeBg}`}>
+                                {loadLabel}
+                              </span>
+                              {shepherd.branchId && (
+                                <span className="text-[10px] text-slate-500 font-semibold bg-slate-100 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                  <MapPin size={9} className="text-slate-400" />
+                                  <span>
+                                    {getBranchDisplayName(shepherd.branchId, data.settings?.organization)}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
-                        <div className="min-w-0">
-                          <h4 className="font-extrabold text-sm text-slate-900 leading-snug break-normal whitespace-normal">
-                            {shepherd.name}
-                          </h4>
-                          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                            {/* Distinctive Purple Shepherd Badge */}
-                            <span className="text-[10px] font-black uppercase tracking-wider text-purple-700 bg-purple-100/90 border border-purple-200/90 px-2 py-0.5 rounded-full shadow-2xs flex items-center gap-1">
-                              <ShieldCheck size={10} className="text-purple-600" />
-                              <span>Shepherd</span>
-                            </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {eligibleShepherds.length >= 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLeftShepherdId(shepherd.id);
+                                const other = eligibleShepherds.find((s) => s.id !== shepherd.id);
+                                if (other) setRightShepherdId(other.id);
+                                setViewMode("SIDE_BY_SIDE");
+                              }}
+                              className="p-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl transition-colors"
+                              title="Open in Side-by-Side Transfer Mode"
+                            >
+                              <ArrowRightLeft size={14} />
+                            </button>
+                          )}
 
-                            {/* Branch Badge */}
-                            {shepherd.branchId && (
-                              <span className="text-[10px] text-slate-600 font-bold bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                <MapPin size={9} className="text-slate-400" />
-                                <span>
-                                  {data.settings?.organization?.zones?.flatMap((z) => z.branches || []).find((b) => b.id === shepherd.branchId)?.name || shepherd.branchId}
-                                </span>
-                              </span>
-                            )}
-                          </div>
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (!val) return;
+                              if (val === "UNASSIGN_ALL") {
+                                moveAllChildrenFromShepherd(shepherd.id, null);
+                              } else if (val.startsWith("MOVE_ALL_TO:")) {
+                                const targetId = val.replace("MOVE_ALL_TO:", "");
+                                moveAllChildrenFromShepherd(shepherd.id, targetId);
+                              }
+                            }}
+                            className="text-[11px] bg-slate-50 border border-slate-200 text-slate-700 font-bold rounded-xl px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 hover:border-slate-300 cursor-pointer transition-all"
+                            title="Bulk Shepherd Actions"
+                          >
+                            <option value="">Actions</option>
+                            {eligibleShepherds
+                              .filter((s) => s.id !== shepherd.id)
+                              .map((other) => (
+                                <option key={other.id} value={`MOVE_ALL_TO:${other.id}`}>
+                                  Move all to {other.name}
+                                </option>
+                              ))}
+                            <option value="UNASSIGN_ALL">Unassign all</option>
+                          </select>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        {/* Capacity Status Pill */}
-                        <div
-                          className={`text-xs font-black px-2.5 py-1 rounded-xl flex items-center gap-1.5 border shadow-2xs ${badgeBg}`}
-                          title={`Capacity: ${totalCount} of ~${targetPerShepherd} target children`}
-                        >
-                          <Users size={12} />
-                          <span>{totalCount}</span>
-                          <span className="text-[10px] opacity-75 font-bold">/ ~{targetPerShepherd}</span>
+                      {/* Inline Capacity Meter */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="text-slate-500">Assigned Roster</span>
+                          <span className="text-slate-800">
+                            {totalCount} <span className="text-slate-400 font-semibold">/ ~{targetPerShepherd} target</span>
+                          </span>
                         </div>
-
-                        {/* Bulk Actions Dropdown */}
-                        <select
-                          value=""
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (!val) return;
-                            if (val === "UNASSIGN_ALL") {
-                              moveAllChildrenFromShepherd(shepherd.id, null);
-                            } else if (val.startsWith("MOVE_ALL_TO:")) {
-                              const targetId = val.replace("MOVE_ALL_TO:", "");
-                              moveAllChildrenFromShepherd(shepherd.id, targetId);
-                            }
-                          }}
-                          className="text-xs bg-white border border-slate-200 text-slate-700 font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-purple-200 hover:border-slate-300 cursor-pointer transition-all shadow-2xs"
-                          title="Bulk Shepherd Actions"
-                        >
-                          <option value="">Bulk...</option>
-                          {eligibleShepherds
-                            .filter((s) => s.id !== shepherd.id)
-                            .map((other) => (
-                              <option key={other.id} value={`MOVE_ALL_TO:${other.id}`}>
-                                Move all to {other.name}
-                              </option>
-                            ))}
-                          <option value="UNASSIGN_ALL">Unassign all</option>
-                        </select>
+                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${accentBar}`}
+                            style={{ width: `${capacityRatio}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
 
