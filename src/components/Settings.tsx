@@ -199,13 +199,12 @@ const Settings: React.FC<SettingsProps> = ({
       const docSnap = await getDoc(docRef);
       if (docSnap.exists()) {
         const cloudD = docSnap.data();
-        console.log("=== RAW FIRESTORE DOCUMENT ===");
-        console.log(cloudD);
-        console.log("===============================");
         setCloudLastUpdated(cloudD.lastUpdated || null);
+        const memberCount = Array.isArray(cloudD.members) ? cloudD.members.length : 0;
+        const attCount = Array.isArray(cloudD.attendance) ? cloudD.attendance.length : 0;
         setStatusMsg({
           type: "success",
-          text: "Printed raw document to console.",
+          text: `Cloud document verified (${memberCount} profiles, ${attCount} attendance records). Raw PII is redacted from console logs.`,
         });
       } else {
         console.log("=== RAW FIRESTORE DOCUMENT: NOT FOUND ===");

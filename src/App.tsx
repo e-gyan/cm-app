@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { LineChart, Line, ResponsiveContainer } from "recharts";
-import { subscribeToData, loadData, getInstantData, markNotificationRead, clearNotifications, recordActivityNotification, flushPendingWrites, resetDemoData } from "./services/storageService";
+import { subscribeToData, loadData, getInstantData, markNotificationRead, clearNotifications, recordActivityNotification, flushPendingWrites, resetDemoData, clearAllCachedPii } from "./services/storageService";
 import { isDemoMode } from "./services/demoData";
+import { sanitizeUserForStorage } from "./services/securityService";
 import { verifyPasscode } from "./services/storageService";
 import { AppData, Church, Member, MemberStatus, MemberType, Role, Notification as AppNotification } from "./types";
 import Dashboard from "./components/Dashboard";
@@ -222,10 +223,11 @@ const App: React.FC = () => {
       live.type !== currentUser.type ||
       live.name !== currentUser.name;
     if (changed) {
-      setCurrentUser(live);
+      const safeLive = sanitizeUserForStorage(live);
+      setCurrentUser(safeLive);
       try {
-        sessionStorage.setItem("currentUser", JSON.stringify(live));
-        localStorage.setItem("cmd_current_user", JSON.stringify(live));
+        sessionStorage.setItem("currentUser", JSON.stringify(safeLive));
+        localStorage.setItem("cmd_current_user", JSON.stringify(safeLive));
       } catch {}
     }
   }, [data.members, currentUser]);
@@ -676,10 +678,11 @@ const App: React.FC = () => {
   };
 
   const handleLogin = (user: Member) => {
-    setCurrentUser(user);
+    const safeUser = sanitizeUserForStorage(user);
+    setCurrentUser(safeUser);
     try {
-      sessionStorage.setItem("currentUser", JSON.stringify(user));
-      localStorage.setItem("cmd_current_user", JSON.stringify(user));
+      sessionStorage.setItem("currentUser", JSON.stringify(safeUser));
+      localStorage.setItem("cmd_current_user", JSON.stringify(safeUser));
     } catch (e) {
       console.warn("Storage quota exceeded", e);
     }
@@ -705,15 +708,40 @@ const App: React.FC = () => {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     setCurrentUser(null);
     setCurrentView(View.DASHBOARD);
-    try {
-      sessionStorage.removeItem("currentUser");
-      localStorage.removeItem("cmd_current_user");
-      sessionStorage.clear();
-    } catch {}
-  };
+    if (!isDemoMode()) {
+      clearAllCachedPii();
+    } else {
+      try {
+        sessionStorage.clear();
+      } catch {}
+    }
+  }, []);
+
+  // Automatic 30-minute inactivity lock on shared devices to protect minors' PII (disabled in /demo)
+  useEffect(() => {
+    if (!currentUser || isDemoMode()) return;
+    const IDLE_LIMIT_MS = 30 * 60 * 1000;
+    let idleTimer: ReturnType<typeof setTimeout>;
+    const resetIdleTimer = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(async () => {
+        try {
+          await flushPendingWrites();
+        } catch {}
+        handleLogout();
+      }, IDLE_LIMIT_MS);
+    };
+    const events = ["mousedown", "keydown", "touchstart", "scroll"];
+    events.forEach((evt) => window.addEventListener(evt, resetIdleTimer, { passive: true }));
+    resetIdleTimer();
+    return () => {
+      clearTimeout(idleTimer);
+      events.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+    };
+  }, [currentUser, handleLogout]);
 
   const toggleNotifications = () => {
     setIsNotificationsOpen(!isNotificationsOpen);

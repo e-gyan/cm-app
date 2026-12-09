@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// Cloud Storage Security Rules for Children's Ministry Directorate Platform
+// Protects minors' portrait photos with authentication, strict MIME checks, and 2 MB cap.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasMinistryRole() {
+      return isSignedIn() && (
+        request.auth.token.role in [
+          'SUPER_ADMIN',
+          'ADMIN',
+          'DIRECTORATE_HEAD',
+          'ZONAL_HEAD',
+          'BRANCH_COORDINATOR',
+          'TEACHER',
+          'VOLUNTEER'
+        ]
+      );
+    }
+
+    function isValidPortraitUpload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(webp|jpeg|png)');
+    }
+
+    // Member portraits: authenticated ministry staff only; strict image type & 2 MB cap
+    match /members/photos/{fileName} {
+      allow read: if hasMinistryRole();
+      allow create, update: if hasMinistryRole() && isValidPortraitUpload();
+      allow delete: if hasMinistryRole();
+    }
+
+    // Default deny all other storage paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

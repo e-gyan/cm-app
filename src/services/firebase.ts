@@ -13,6 +13,7 @@ import {
   setDoc,
   getDoc,
   updateDoc,
+  deleteDoc,
 } from "firebase/firestore";
 import { setLogLevel } from "firebase/firestore";
 setLogLevel("silent");
@@ -49,7 +50,6 @@ const firebaseConfig = {
   measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || "",
 };
 
-console.log("Firebase Init Database ID:", firebaseConfig.firestoreDatabaseId);
 export const app =
   getApps && getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
@@ -89,7 +89,7 @@ export const loginWithGoogle = async () => {
   }
 };
 
-import { getStorage, ref as storageRef, uploadString, getDownloadURL } from "firebase/storage";
+import { getStorage, ref as storageRef, uploadString, getDownloadURL, deleteObject } from "firebase/storage";
 
 export const storage = getStorage(app);
 
@@ -134,6 +134,24 @@ export const uploadMemberPhoto = async (memberId: string, dataUrl: string): Prom
   } catch (firestoreError) {
     console.error("Failed to store member photo in fallback collection:", firestoreError);
     return dataUrl;
+  }
+};
+
+export const deleteMemberPhoto = async (memberId: string): Promise<void> => {
+  if (!memberId) return;
+  if (firebaseConfig.storageBucket) {
+    try {
+      const fileRef = storageRef(storage, `members/photos/${memberId}.webp`);
+      await deleteObject(fileRef);
+    } catch {
+      // Ignore if object does not exist in Storage
+    }
+  }
+  try {
+    const photoDocRef = doc(db, "memberPhotos", memberId);
+    await deleteDoc(photoDocRef);
+  } catch {
+    // Ignore if fallback doc does not exist
   }
 };
 

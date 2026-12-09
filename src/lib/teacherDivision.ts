@@ -640,9 +640,12 @@ export const formatDivisionReportText = (
 
 export const formatDivisionCSV = (
   divisions: Record<string, ChurchDivisionResult>,
+  includeSensitiveLocation: boolean = false,
 ): string => {
   const rows: string[] = [
-    "Church,Shepherd Name,Shepherd Role,Member Name,Gender,Status,Parent Phone,Phone,Address,GPS Coordinates",
+    includeSensitiveLocation
+      ? "Church,Shepherd Name,Shepherd Role,Member Name,Gender,Status,Parent Phone,Phone,Address,GPS Coordinates"
+      : "Church,Shepherd Name,Shepherd Role,Member Name,Gender,Status,Parent Phone,Phone",
   ];
 
   Object.values(divisions).forEach((div) => {
@@ -650,40 +653,40 @@ export const formatDivisionCSV = (
       asg.members.forEach((m) => {
         const clean = (str?: string) =>
           `"${(str || "").replace(/"/g, '""')}"`;
-        rows.push(
-          [
-            clean(div.church),
-            clean(formatMemberDisplayName(asg.teacher)),
-            clean(getRoleDisplayLabel(asg.teacher.role) || asg.teacher.type),
-            clean(m.name),
-            clean(m.gender || ""),
-            clean(m.status),
-            clean(m.parentPhone || ""),
-            clean(m.phone || ""),
-            clean(m.address || ""),
-            clean(m.gpsCoordinates || ""),
-          ].join(","),
-        );
+        const baseCols = [
+          clean(div.church),
+          clean(formatMemberDisplayName(asg.teacher)),
+          clean(getRoleDisplayLabel(asg.teacher.role) || asg.teacher.type),
+          clean(m.name),
+          clean(m.gender || ""),
+          clean(m.status),
+          clean(m.parentPhone || ""),
+          clean(m.phone || ""),
+        ];
+        if (includeSensitiveLocation) {
+          baseCols.push(clean(m.address || ""), clean(m.gpsCoordinates || ""));
+        }
+        rows.push(baseCols.join(","));
       });
     });
 
     div.unassignedMembers.forEach((m) => {
       const clean = (str?: string) =>
         `"${(str || "").replace(/"/g, '""')}"`;
-      rows.push(
-        [
-          clean(div.church),
-          clean("UNASSIGNED"),
-          clean("NONE"),
-          clean(m.name),
-          clean(m.gender || ""),
-          clean(m.status),
-          clean(m.parentPhone || ""),
-          clean(m.phone || ""),
-          clean(m.address || ""),
-          clean(m.gpsCoordinates || ""),
-        ].join(","),
-      );
+      const baseCols = [
+        clean(div.church),
+        clean("UNASSIGNED"),
+        clean("NONE"),
+        clean(m.name),
+        clean(m.gender || ""),
+        clean(m.status),
+        clean(m.parentPhone || ""),
+        clean(m.phone || ""),
+      ];
+      if (includeSensitiveLocation) {
+        baseCols.push(clean(m.address || ""), clean(m.gpsCoordinates || ""));
+      }
+      rows.push(baseCols.join(","));
     });
   });
 

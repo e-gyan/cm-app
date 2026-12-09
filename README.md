@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.14.2-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Demo%20Sandbox%20%2B%20Church%20Age%20Ranges-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.15.0-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Enterprise%20PII%20%2B%20Security%20Hardening-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 
@@ -134,7 +134,11 @@ The platform follows **Semantic Versioning (`MAJOR.MINOR.PATCH`)** in [`src/vers
 
 ---
 
-## 4. Security and Reliability Standards
+## 4. Security, PII Protection, and Reliability Standards
+
+- **Client PII Hygiene**: Purges all cached member PII (`localStorage`, `sessionStorage`, offline queue, and in-memory state) on logout and after 30 minutes of inactivity on shared devices; strips `passcode` fields before storing user sessions; erases portrait images from both Cloud Storage and Firestore (`memberPhotos`) on permanent deletion; omits raw street addresses and GPS coordinates from division CSV exports by default.
+- **Backend Hardening (`server/middleware/security.ts` and `server/routes/api.ts`)**: Enforces OWASP HTTP headers (`Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/*`), sliding-window IP rate limiting on API, AI, and Auth routes, strict same-origin / `ALLOWED_ORIGINS` CORS checks, HMAC-signed `HttpOnly; SameSite=Strict` session cookies, and automatic server-side Zero-PII scrubbing (phones, emails, GPS) before any prompt is sent to Gemini.
+- **Database and Storage Security Rules (`firestore.rules` and `storage.rules`)**: Default-deny Firestore and Cloud Storage rules enforcing authentication, Firebase Auth custom-claim RBAC (`role`, `branchId`, `zoneId`), branch-scoped collection isolation, schema/size validation for minors' profiles, immutable append-only `auditLogs`, and 2 MB image-only portrait upload caps. Deploy rules via `firebase deploy --only firestore:rules,storage`.
 
 - **Authentication**: SHA-256 passcode hashing with constant-time verification and offline credential caching.
 - **Input Sanitization**: All user inputs are sanitized in [`securityService.ts`](src/services/securityService.ts) to prevent XSS.

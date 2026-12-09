@@ -1,4 +1,4 @@
-import { db, auth } from "./firebase";
+import { db, auth, deleteMemberPhoto } from "./firebase";
 import {
   doc,
   getDoc,
@@ -601,6 +601,36 @@ export const resetDemoData = (): AppData => {
   memoryCache = fresh;
   notifySubscribers(fresh);
   return fresh;
+};
+
+/**
+ * Purges all locally cached PII from memory, localStorage, and sessionStorage.
+ * Called automatically on logout and inactivity auto-lock to protect shared devices.
+ */
+export const clearAllCachedPii = (): void => {
+  memoryCache = null;
+  pendingUpdates = {};
+  if (writeTimeout) {
+    clearTimeout(writeTimeout);
+    writeTimeout = null;
+  }
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(CACHE_STORAGE_KEY);
+    localStorage.removeItem(OFFLINE_QUEUE_KEY);
+    localStorage.removeItem("cmd_current_user");
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("cm_hooked_teacher_") || k.startsWith("cm_alert_"))) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+    sessionStorage.clear();
+  } catch {
+    // ignore storage errors
+  }
 };
 
 const saveLocalCache = (data: AppData) => {
@@ -1210,6 +1240,9 @@ export const deleteMember = async (id: string) => {
   notifySubscribers(memoryCache);
   pendingUpdates = { ...pendingUpdates, members };
   await flushPendingWrites();
+  if (!isDemoMode()) {
+    deleteMemberPhoto(id).catch(() => {});
+  }
   return { success: true, message: "" };
 };
 
@@ -1234,6 +1267,9 @@ export const bulkDeleteMembers = async (ids: string[]) => {
   notifySubscribers(memoryCache);
   pendingUpdates = { ...pendingUpdates, members };
   await flushPendingWrites();
+  if (!isDemoMode()) {
+    ids.forEach((id) => deleteMemberPhoto(id).catch(() => {}));
+  }
   return { success: true, message: "" };
 };
 

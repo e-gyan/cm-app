@@ -16,16 +16,27 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.14.2";
-export const APP_RELEASE_NAME = "Foreground and Offline Mobile Notification Alerts";
+export const APP_VERSION = "1.15.0";
+export const APP_RELEASE_NAME = "Enterprise PII Protection, Security Rules, and API Hardening";
 export const APP_BUILD_DATE = "2026-12-09";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.15.0",
+    date: "2026-12-09",
+    title: "Enterprise PII Protection, Security Rules, and API Hardening",
+    badge: "Current Release",
+    changes: [
+      "Phase 1 PII Hygiene: Added complete local PII cache purge on logout, 30-minute shared-device inactivity auto-lock, portrait erasure from Firebase Storage and Firestore on permanent member deletion, passcode stripping from browser storage, PII-free cloud inspection, constant-time passcode verification, and safe CSV export defaults omitting raw addresses and GPS.",
+      "Phase 2 Backend Hardening: Added sliding-window rate limiters for API, AI, and Auth routes, strict same-origin/CORS guard, OWASP HTTP security headers (HSTS, Referrer-Policy, Permissions-Policy, no-store API caching), automatic server-side Zero-PII scrubbing before Gemini AI calls, and HMAC-signed HttpOnly session cookie endpoints.",
+      "Phase 3 Database Isolation: Authored production-grade firestore.rules (default-deny, custom-claim RBAC, branch/zone scoping, minors' PII schema/size validation, immutable auditLogs) and storage.rules (authenticated 2 MB image-only portrait protection), plus applied non-breaking dependency security patches.",
+    ],
+  },
+  {
     version: "1.14.2",
     date: "2026-12-09",
     title: "Foreground and Offline Mobile Notification Alerts",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Upgraded notification alerts to fire on mobile while the app is open, both online and offline, using Service Worker device notifications, gentle haptic vibration, and a live in-app alert banner.",
     ],

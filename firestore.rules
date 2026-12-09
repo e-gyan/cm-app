@@ -1,8 +1,656 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Authentication & Custom Claims (Firebase Auth token):
+    //   - request.auth.token.role: string (required for all access)
+    //       Central leadership: 'SUPER_ADMIN', 'ADMIN', 'DIRECTORATE_HEAD'
+    //       Zonal leadership:   'ZONAL_HEAD'
+    //       Branch leadership:  'BRANCH_COORDINATOR'
+    //       Ministry staff:     'TEACHER', 'VOLUNTEER'
+    //   - request.auth.token.branchId: string (required for BRANCH_COORDINATOR, TEACHER, VOLUNTEER)
+    //   - request.auth.token.zoneId:   string (required for ZONAL_HEAD)
+    //
+    // Collection: appData
+    // Document ID: main (legacy aggregated document)
+    // Fields:
+    //   - members: list (optional, max 5000)
+    //   - attendance: list (optional, max 5000)
+    //   - settings: map (optional)
+    //   - notifications: list (optional, max 2000)
+    //   - targets: map (optional)
+    //   - transactions: list (optional, max 5000)
+    //   - outreachSessions: list (optional, max 2000)
+    //   - prayerSchedule: list (optional, max 2000)
+    //   - lastUpdated: string|number|timestamp (optional)
+    //
+    // Collection: branches
+    // Document ID: {branchId}
+    // Fields:
+    //   - id: string (required, immutable, == branchId, 1..100 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - zoneId: string (required, 1..100 chars)
+    //   - churches: list (optional, max 20)
+    //   - createdAt: timestamp|string (optional, immutable)
+    //   - updatedAt: timestamp|string (optional)
+    //
+    // Subcollection: branches/{branchId}/members
+    // Document ID: {memberId}
+    // Fields (contains minors' PII — strictly scoped):
+    //   - id: string (optional, immutable, == memberId, 1..128 chars)
+    //   - name: string (required, 1..150 chars)
+    //   - type: string (required, enum: Member|FNF|Visitor|Teacher|Pastor|Rev.|Bishop|Helper|Volunteer|Not Member)
+    //   - status: string (required, enum: Active|Archived|Transferred|Inconsistent|Not Active|Vacation)
+    //   - branchId: string (optional, immutable, == branchId, 1..100 chars)
+    //   - zoneId: string (optional, 1..100 chars)
+    //   - role: string (optional, admin-controlled, enum of ministry roles)
+    //   - isAccessActive: bool (optional, admin-controlled)
+    //   - passcode: string (optional, admin-controlled, max 256 chars)
+    //   - assignedChurch, previousType, gender, phone, parentPhone, address,
+    //     gpsCoordinates, joinedDate, birthDate, transferPendingDate,
+    //     lastActivationDate, vacationStartDate, vacationEndDate,
+    //     assignedTeacherId, householdId, householdName: optional bounded strings
+    //   - promotionHistory: list (optional, max 50)
+    //   - photoUrl: string (optional, https/http URL <= 2048 chars or safe image data URL <= 500000 chars)
+    //   - addedAt: number (optional, immutable)
+    //   - createdAt: timestamp|string (optional, immutable)
+    //   - updatedAt: timestamp|string (optional)
+    //
+    // Subcollection: branches/{branchId}/attendance
+    // Document ID: {recordId}
+    // Fields:
+    //   - id: string (optional, immutable, == recordId, 1..128 chars)
+    //   - date: string (required, 8..40 chars)
+    //   - churchId: string (required, 1..40 chars)
+    //   - branchId: string (optional, immutable, == branchId, 1..100 chars)
+    //   - zoneId: string (optional, 1..100 chars)
+    //   - eventName: string (optional, 0..150 chars)
+    //   - presentMemberIds: list (required, max 1000)
+    //   - punctualMemberIds: list (optional, max 1000)
+    //   - serviceMap: map (optional, max 1000 keys)
+    //   - attendanceType: string (optional, enum: SUNDAY|CELL)
+    //   - lastUpdated: number|string|timestamp (optional)
+    //   - createdAt: timestamp|string (optional, immutable)
+    //   - updatedAt: timestamp|string (optional)
+    //
+    // Subcollection: branches/{branchId}/transactions
+    // Document ID: {txId}
+    // Fields:
+    //   - id: string (optional, immutable, == txId, 1..128 chars)
+    //   - date: string (required, 8..40 chars)
+    //   - amount: number (required, 0..1000000000)
+    //   - type: string (required, enum: INCOME|EXPENSE)
+    //   - description: string (required, 1..500 chars)
+    //   - category: string (optional, 0..100 chars)
+    //   - churchId: string (optional, 0..40 chars)
+    //   - branchId: string (optional, immutable, == branchId, 1..100 chars)
+    //   - recordedBy: string (optional, 0..150 chars)
+    //   - createdAt: timestamp|string (optional, immutable)
+    //   - updatedAt: timestamp|string (optional)
+    //
+    // Subcollection: branches/{branchId}/outreach
+    // Document ID: {sessionId}
+    // Fields:
+    //   - id: string (optional, immutable, == sessionId, 1..128 chars)
+    //   - date: string (required, 8..40 chars)
+    //   - status: string (required, 1..40 chars)
+    //   - sessionType, outcome, completedBy, teacherId, startTime, endTime,
+    //     notes, branchId, zoneId: optional bounded strings
+    //   - assignedMemberIds, visitedMemberIds: optional lists (max 500)
+    //   - createdAt: timestamp|string (optional, immutable)
+    //   - updatedAt: timestamp|string (optional)
+    //
+    // Subcollection: branches/{branchId}/prayers
+    // Document ID: {slotId}
+    // Fields:
+    //   - id: string (required, immutable, == slotId, 1..128 chars)
+    //   - date, dayOfWeek, teacherId, completedBy, branchId, zoneId: optional bounded strings
+    //   - isCompleted: bool (optional)
+    //   - durationMins: number (optional, 0..1440)
+    //   - assignedMemberIds: list (optional, max 500)
+    //   - createdAt: timestamp|string (optional, immutable)
+    //   - updatedAt: timestamp|string (optional)
+    //
+    // Collection: memberPhotos
+    // Document ID: {memberId}
+    // Fields:
+    //   - memberId: string (required, immutable, == memberId, 1..128 chars)
+    //   - photoDataUrl: string (required, safe image data URL, 1..500000 chars)
+    //   - updatedAt: timestamp|string (required, ISO date string <= 64 chars or timestamp)
+    //
+    // Collection: auditLogs (append-only, immutable)
+    // Document ID: {logId}
+    // Fields:
+    //   - id: string (optional, 1..128 chars)
+    //   - action: string (required, 1..100 chars)
+    //   - actorUid: string (required, == request.auth.uid)
+    //   - actorName: string (optional, 0..150 chars)
+    //   - actorRole: string (optional, == request.auth.token.role)
+    //   - branchId, zoneId, targetCollection, targetId: optional bounded strings
+    //   - details: string (<= 2000 chars) or map (<= 50 keys) (optional)
+    //   - timestamp: timestamp (required, recent within 5 minutes)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Core Auth & Ownership Helpers
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasClaim(claim) {
+      return isAuthenticated() && (claim in request.auth.token);
+    }
+
+    function userRole() {
+      return hasClaim('role') && request.auth.token.role is string
+        ? request.auth.token.role
+        : '';
+    }
+
+    function hasValidRole() {
+      return userRole() in [
+        'SUPER_ADMIN',
+        'ADMIN',
+        'DIRECTORATE_HEAD',
+        'ZONAL_HEAD',
+        'BRANCH_COORDINATOR',
+        'TEACHER',
+        'VOLUNTEER'
+      ];
+    }
+
+    function isAdmin() {
+      return userRole() in ['SUPER_ADMIN', 'ADMIN'];
+    }
+
+    function isCentralLeader() {
+      return userRole() in ['SUPER_ADMIN', 'ADMIN', 'DIRECTORATE_HEAD'];
+    }
+
+    function isZonalHead() {
+      return userRole() == 'ZONAL_HEAD' &&
+             hasClaim('zoneId') &&
+             request.auth.token.zoneId is string &&
+             request.auth.token.zoneId.size() > 0;
+    }
+
+    function matchesZone(zoneId) {
+      return isZonalHead() &&
+             zoneId is string &&
+             request.auth.token.zoneId == zoneId;
+    }
+
+    function isBranchInUserZone(branchId) {
+      return isZonalHead() &&
+             exists(/databases/$(database)/documents/branches/$(branchId)) &&
+             get(/databases/$(database)/documents/branches/$(branchId)).data.get('zoneId', '') == request.auth.token.zoneId;
+    }
+
+    function matchesBranch(branchId) {
+      return hasClaim('branchId') &&
+             request.auth.token.branchId is string &&
+             request.auth.token.branchId == branchId;
+    }
+
+    function isBranchCoordinator(branchId) {
+      return userRole() == 'BRANCH_COORDINATOR' && matchesBranch(branchId);
+    }
+
+    function isBranchStaff(branchId) {
+      return userRole() in ['BRANCH_COORDINATOR', 'TEACHER', 'VOLUNTEER'] &&
+             matchesBranch(branchId);
+    }
+
+    function canReadBranchResource(branchId, res) {
+      return isCentralLeader() ||
+             isBranchStaff(branchId) ||
+             isBranchInUserZone(branchId) ||
+             (isZonalHead() && res != null && ('zoneId' in res.data) && matchesZone(res.data.zoneId));
+    }
+
+    function canWriteBranchResource(branchId, incomingData) {
+      return isCentralLeader() ||
+             isBranchStaff(branchId) ||
+             (isBranchInUserZone(branchId) &&
+              (!('zoneId' in incomingData) || matchesZone(incomingData.zoneId)));
+    }
+
+    function canAccessFinances(branchId) {
+      return isCentralLeader() || isBranchCoordinator(branchId);
+    }
+
+    // ===============================================================
+    // Generic Validation Helpers
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidImageDataUrl(dataUrl) {
+      return dataUrl is string &&
+             dataUrl.size() > 0 &&
+             dataUrl.size() <= 500000 &&
+             dataUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,.*');
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() <= 64 &&
+             dateStr.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$');
+    }
+
+    function isValidTimestampOrString(data, field) {
+      return !(field in data) ||
+             data[field] is timestamp ||
+             (data[field] is string && data[field].size() <= 64);
+    }
+
+    function isRecent(time) {
+      return time is timestamp &&
+             time > request.time - duration.value(5, 'm') &&
+             time <= request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidAppData(data) {
+      return data.keys().size() > 0 &&
+             hasOnlyAllowedFields([
+               'members', 'attendance', 'settings', 'notifications',
+               'targets', 'transactions', 'outreachSessions',
+               'prayerSchedule', 'lastUpdated'
+             ]) &&
+             (!('members' in data) || isValidList(data.members, 5000)) &&
+             (!('attendance' in data) || isValidList(data.attendance, 5000)) &&
+             (!('settings' in data) || data.settings is map) &&
+             (!('notifications' in data) || isValidList(data.notifications, 2000)) &&
+             (!('targets' in data) || data.targets is map) &&
+             (!('transactions' in data) || isValidList(data.transactions, 5000)) &&
+             (!('outreachSessions' in data) || isValidList(data.outreachSessions, 2000)) &&
+             (!('prayerSchedule' in data) || isValidList(data.prayerSchedule, 2000)) &&
+             (!('lastUpdated' in data) ||
+              data.lastUpdated is timestamp ||
+              data.lastUpdated is number ||
+              (data.lastUpdated is string && data.lastUpdated.size() <= 64));
+    }
+
+    function isValidBranch(data, branchId) {
+      return hasOnlyAllowedFields(['id', 'name', 'zoneId', 'churches', 'createdAt', 'updatedAt']) &&
+             hasRequiredFields(['id', 'name', 'zoneId']) &&
+             data.id is string && data.id == branchId && data.id.size() >= 1 && data.id.size() <= 100 &&
+             validStringLength('name', 1, 120) &&
+             validStringLength('zoneId', 1, 100) &&
+             (!('churches' in data) || isValidList(data.churches, 20)) &&
+             isValidTimestampOrString(data, 'createdAt') &&
+             isValidTimestampOrString(data, 'updatedAt');
+    }
+
+    function isValidMember(data, branchId, memberId) {
+      return hasOnlyAllowedFields([
+               'id', 'addedAt', 'name', 'role', 'assignedChurch', 'branchId', 'zoneId',
+               'type', 'previousType', 'status', 'gender', 'parentPhone', 'phone',
+               'address', 'gpsCoordinates', 'joinedDate', 'birthDate', 'passcode',
+               'isAccessActive', 'transferPendingDate', 'promotionHistory',
+               'lastActivationDate', 'vacationStartDate', 'vacationEndDate',
+               'assignedTeacherId', 'householdId', 'householdName', 'photoUrl',
+               'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['name', 'type', 'status']) &&
+             (!('id' in data) || (data.id is string && data.id == memberId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId == branchId && data.branchId.size() >= 1 && data.branchId.size() <= 100)) &&
+             validStringLength('name', 1, 150) &&
+             data.type is string && data.type in [
+               'Member', 'FNF', 'Visitor', 'Teacher', 'Pastor',
+               'Rev.', 'Bishop', 'Helper', 'Volunteer', 'Not Member'
+             ] &&
+             data.status is string && data.status in [
+               'Active', 'Archived', 'Transferred', 'Inconsistent', 'Not Active', 'Vacation'
+             ] &&
+             (!('role' in data) || (data.role is string && data.role in [
+               'SUPER_ADMIN', 'ADMIN', 'DIRECTORATE_HEAD', 'ZONAL_HEAD',
+               'BRANCH_COORDINATOR', 'TEACHER', 'VOLUNTEER', 'NONE', ''
+             ])) &&
+             (!('isAccessActive' in data) || data.isAccessActive is bool) &&
+             (!('addedAt' in data) || data.addedAt is number) &&
+             isValidOptionalString('previousType', 0, 40) &&
+             isValidOptionalString('assignedChurch', 0, 40) &&
+             isValidOptionalString('zoneId', 0, 100) &&
+             isValidOptionalString('gender', 0, 30) &&
+             isValidOptionalString('phone', 0, 40) &&
+             isValidOptionalString('parentPhone', 0, 40) &&
+             isValidOptionalString('address', 0, 300) &&
+             isValidOptionalString('gpsCoordinates', 0, 100) &&
+             isValidOptionalString('joinedDate', 0, 40) &&
+             isValidOptionalString('birthDate', 0, 40) &&
+             isValidOptionalString('passcode', 0, 256) &&
+             isValidOptionalString('transferPendingDate', 0, 40) &&
+             isValidOptionalString('lastActivationDate', 0, 40) &&
+             isValidOptionalString('vacationStartDate', 0, 40) &&
+             isValidOptionalString('vacationEndDate', 0, 40) &&
+             isValidOptionalString('assignedTeacherId', 0, 128) &&
+             isValidOptionalString('householdId', 0, 128) &&
+             isValidOptionalString('householdName', 0, 150) &&
+             (!('promotionHistory' in data) || isValidList(data.promotionHistory, 50)) &&
+             (!('photoUrl' in data) || data.photoUrl == '' || isValidUrl(data.photoUrl) || isValidImageDataUrl(data.photoUrl)) &&
+             isValidTimestampOrString(data, 'createdAt') &&
+             isValidTimestampOrString(data, 'updatedAt');
+    }
+
+    function isValidAttendance(data, branchId, recordId) {
+      return hasOnlyAllowedFields([
+               'id', 'date', 'churchId', 'branchId', 'zoneId', 'eventName',
+               'presentMemberIds', 'punctualMemberIds', 'serviceMap',
+               'lastUpdated', 'attendanceType', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['date', 'churchId', 'presentMemberIds']) &&
+             (!('id' in data) || (data.id is string && data.id == recordId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId == branchId && data.branchId.size() >= 1 && data.branchId.size() <= 100)) &&
+             validStringLength('date', 8, 40) &&
+             validStringLength('churchId', 1, 40) &&
+             isValidList(data.presentMemberIds, 1000) &&
+             (!('punctualMemberIds' in data) || isValidList(data.punctualMemberIds, 1000)) &&
+             isValidOptionalString('zoneId', 0, 100) &&
+             isValidOptionalString('eventName', 0, 150) &&
+             (!('attendanceType' in data) || (data.attendanceType is string && data.attendanceType in ['SUNDAY', 'CELL'])) &&
+             (!('serviceMap' in data) || (data.serviceMap is map && data.serviceMap.size() <= 1000)) &&
+             (!('lastUpdated' in data) || data.lastUpdated is number || data.lastUpdated is timestamp || (data.lastUpdated is string && data.lastUpdated.size() <= 64)) &&
+             isValidTimestampOrString(data, 'createdAt') &&
+             isValidTimestampOrString(data, 'updatedAt');
+    }
+
+    function isValidTransaction(data, branchId, txId) {
+      return hasOnlyAllowedFields([
+               'id', 'date', 'amount', 'type', 'description', 'category',
+               'churchId', 'branchId', 'recordedBy', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['date', 'amount', 'type', 'description']) &&
+             (!('id' in data) || (data.id is string && data.id == txId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId == branchId && data.branchId.size() >= 1 && data.branchId.size() <= 100)) &&
+             validStringLength('date', 8, 40) &&
+             data.amount is number && data.amount >= 0 && data.amount <= 1000000000 &&
+             data.type is string && data.type in ['INCOME', 'EXPENSE'] &&
+             validStringLength('description', 1, 500) &&
+             isValidOptionalString('category', 0, 100) &&
+             isValidOptionalString('churchId', 0, 40) &&
+             isValidOptionalString('recordedBy', 0, 150) &&
+             isValidTimestampOrString(data, 'createdAt') &&
+             isValidTimestampOrString(data, 'updatedAt');
+    }
+
+    function isValidOutreachSession(data, branchId, sessionId) {
+      return hasOnlyAllowedFields([
+               'id', 'date', 'status', 'sessionType', 'outcome',
+               'assignedMemberIds', 'visitedMemberIds', 'completedBy',
+               'teacherId', 'startTime', 'endTime', 'notes',
+               'branchId', 'zoneId', 'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['date', 'status']) &&
+             (!('id' in data) || (data.id is string && data.id == sessionId && data.id.size() >= 1 && data.id.size() <= 128)) &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId == branchId && data.branchId.size() >= 1 && data.branchId.size() <= 100)) &&
+             validStringLength('date', 8, 40) &&
+             validStringLength('status', 1, 40) &&
+             isValidOptionalString('sessionType', 0, 60) &&
+             isValidOptionalString('outcome', 0, 500) &&
+             (!('assignedMemberIds' in data) || isValidList(data.assignedMemberIds, 500)) &&
+             (!('visitedMemberIds' in data) || isValidList(data.visitedMemberIds, 500)) &&
+             isValidOptionalString('completedBy', 0, 150) &&
+             isValidOptionalString('teacherId', 0, 128) &&
+             isValidOptionalString('startTime', 0, 40) &&
+             isValidOptionalString('endTime', 0, 40) &&
+             isValidOptionalString('notes', 0, 2000) &&
+             isValidOptionalString('zoneId', 0, 100) &&
+             isValidTimestampOrString(data, 'createdAt') &&
+             isValidTimestampOrString(data, 'updatedAt');
+    }
+
+    function isValidPrayerSlot(data, branchId, slotId) {
+      return hasOnlyAllowedFields([
+               'id', 'date', 'isCompleted', 'assignedMemberIds', 'durationMins',
+               'dayOfWeek', 'teacherId', 'branchId', 'zoneId', 'completedBy',
+               'createdAt', 'updatedAt'
+             ]) &&
+             hasRequiredFields(['id']) &&
+             data.id is string && data.id == slotId && data.id.size() >= 1 && data.id.size() <= 128 &&
+             (!('branchId' in data) || (data.branchId is string && data.branchId == branchId && data.branchId.size() >= 1 && data.branchId.size() <= 100)) &&
+             isValidOptionalString('date', 8, 40) &&
+             isValidOptionalString('dayOfWeek', 1, 20) &&
+             (!('isCompleted' in data) || data.isCompleted is bool) &&
+             (!('assignedMemberIds' in data) || isValidList(data.assignedMemberIds, 500)) &&
+             (!('durationMins' in data) || (data.durationMins is number && data.durationMins >= 0 && data.durationMins <= 1440)) &&
+             isValidOptionalString('teacherId', 0, 128) &&
+             isValidOptionalString('completedBy', 0, 150) &&
+             isValidOptionalString('zoneId', 0, 100) &&
+             isValidTimestampOrString(data, 'createdAt') &&
+             isValidTimestampOrString(data, 'updatedAt');
+    }
+
+    function isValidMemberPhoto(data, memberId) {
+      return hasOnlyAllowedFields(['memberId', 'photoDataUrl', 'updatedAt']) &&
+             hasRequiredFields(['memberId', 'photoDataUrl', 'updatedAt']) &&
+             data.memberId is string && data.memberId == memberId && data.memberId.size() >= 1 && data.memberId.size() <= 128 &&
+             isValidImageDataUrl(data.photoDataUrl) &&
+             (data.updatedAt is timestamp || isValidDateString(data.updatedAt));
+    }
+
+    function isValidAuditLog(data) {
+      return hasOnlyAllowedFields([
+               'id', 'action', 'actorUid', 'actorName', 'actorRole',
+               'branchId', 'zoneId', 'targetCollection', 'targetId',
+               'details', 'timestamp'
+             ]) &&
+             hasRequiredFields(['action', 'actorUid', 'timestamp']) &&
+             isValidOptionalString('id', 1, 128) &&
+             validStringLength('action', 1, 100) &&
+             data.actorUid is string && data.actorUid == request.auth.uid &&
+             isValidOptionalString('actorName', 0, 150) &&
+             (!('actorRole' in data) || (data.actorRole is string && data.actorRole == userRole())) &&
+             isValidOptionalString('branchId', 0, 100) &&
+             isValidOptionalString('zoneId', 0, 100) &&
+             isValidOptionalString('targetCollection', 0, 100) &&
+             isValidOptionalString('targetId', 0, 128) &&
+             (!('details' in data) ||
+              (data.details is string && data.details.size() <= 2000) ||
+              (data.details is map && data.details.size() <= 50)) &&
+             isRecent(data.timestamp);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Legacy aggregated application state document
+    match /appData/main {
+      allow read: if isAuthenticated() && hasValidRole();
+      allow create: if isAuthenticated() &&
+                       hasValidRole() &&
+                       isValidAppData(request.resource.data);
+      allow update: if isAuthenticated() &&
+                       hasValidRole() &&
+                       isValidAppData(request.resource.data);
+      allow delete: if isAuthenticated() && isAdmin();
+    }
+
+    // Branch-scoped ministry collections
+    match /branches/{branchId} {
+      allow read: if isAuthenticated() &&
+                     (isCentralLeader() ||
+                      isBranchStaff(branchId) ||
+                      (isZonalHead() && resource != null && ('zoneId' in resource.data) && matchesZone(resource.data.zoneId)));
+      allow create: if isAuthenticated() &&
+                       isCentralLeader() &&
+                       isValidBranch(request.resource.data, branchId);
+      allow update: if isAuthenticated() &&
+                       isCentralLeader() &&
+                       isValidBranch(request.resource.data, branchId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']);
+      allow delete: if isAuthenticated() && isAdmin();
+
+      // Members directory (contains minors' PII — strictly branch/zone scoped)
+      match /members/{memberId} {
+        allow read: if isAuthenticated() &&
+                       canReadBranchResource(branchId, resource);
+        allow create: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         isValidMember(request.resource.data, branchId, memberId) &&
+                         (isAdmin() ||
+                          ((!('role' in request.resource.data) || request.resource.data.role in ['NONE', '']) &&
+                           (!('isAccessActive' in request.resource.data) || request.resource.data.isAccessActive == false) &&
+                           !('passcode' in request.resource.data)));
+        allow update: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         canReadBranchResource(branchId, resource) &&
+                         isValidMember(request.resource.data, branchId, memberId) &&
+                         areImmutableFieldsUnchanged(['id', 'branchId', 'addedAt', 'createdAt']) &&
+                         (isAdmin() || areImmutableFieldsUnchanged(['role', 'isAccessActive', 'passcode']));
+        allow delete: if isAuthenticated() &&
+                         (isCentralLeader() || isBranchCoordinator(branchId));
+      }
+
+      // Daily/weekly attendance records
+      match /attendance/{recordId} {
+        allow read: if isAuthenticated() &&
+                       canReadBranchResource(branchId, resource);
+        allow create: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         isValidAttendance(request.resource.data, branchId, recordId);
+        allow update: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         canReadBranchResource(branchId, resource) &&
+                         isValidAttendance(request.resource.data, branchId, recordId) &&
+                         areImmutableFieldsUnchanged(['id', 'branchId', 'createdAt']);
+        allow delete: if isAuthenticated() &&
+                         (isCentralLeader() || isBranchCoordinator(branchId));
+      }
+
+      // Financial transactions (strictly leadership & branch coordinator)
+      match /transactions/{txId} {
+        allow read: if isAuthenticated() && canAccessFinances(branchId);
+        allow create: if isAuthenticated() &&
+                         canAccessFinances(branchId) &&
+                         isValidTransaction(request.resource.data, branchId, txId);
+        allow update: if isAuthenticated() &&
+                         canAccessFinances(branchId) &&
+                         isValidTransaction(request.resource.data, branchId, txId) &&
+                         areImmutableFieldsUnchanged(['id', 'branchId', 'createdAt']);
+        allow delete: if isAuthenticated() && canAccessFinances(branchId);
+      }
+
+      // Outreach sessions
+      match /outreach/{sessionId} {
+        allow read: if isAuthenticated() &&
+                       canReadBranchResource(branchId, resource);
+        allow create: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         isValidOutreachSession(request.resource.data, branchId, sessionId);
+        allow update: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         canReadBranchResource(branchId, resource) &&
+                         isValidOutreachSession(request.resource.data, branchId, sessionId) &&
+                         areImmutableFieldsUnchanged(['id', 'branchId', 'createdAt']);
+        allow delete: if isAuthenticated() &&
+                         (isCentralLeader() || isBranchCoordinator(branchId));
+      }
+
+      // Prayer schedule slots
+      match /prayers/{slotId} {
+        allow read: if isAuthenticated() &&
+                       canReadBranchResource(branchId, resource);
+        allow create: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         isValidPrayerSlot(request.resource.data, branchId, slotId);
+        allow update: if isAuthenticated() &&
+                         canWriteBranchResource(branchId, request.resource.data) &&
+                         canReadBranchResource(branchId, resource) &&
+                         isValidPrayerSlot(request.resource.data, branchId, slotId) &&
+                         areImmutableFieldsUnchanged(['id', 'branchId', 'createdAt']);
+        allow delete: if isAuthenticated() &&
+                         (isCentralLeader() || isBranchCoordinator(branchId));
+      }
+    }
+
+    // Fallback member photos collection (isolated from appData/main)
+    match /memberPhotos/{memberId} {
+      allow read: if isAuthenticated() && hasValidRole();
+      allow create: if isAuthenticated() &&
+                       hasValidRole() &&
+                       isValidMemberPhoto(request.resource.data, memberId);
+      allow update: if isAuthenticated() &&
+                       hasValidRole() &&
+                       isValidMemberPhoto(request.resource.data, memberId) &&
+                       areImmutableFieldsUnchanged(['memberId']);
+      allow delete: if isAuthenticated() &&
+                       (isCentralLeader() || userRole() == 'BRANCH_COORDINATOR');
+    }
+
+    // Immutable append-only audit logs
+    match /auditLogs/{logId} {
+      allow read: if isAuthenticated() && isCentralLeader();
+      allow create: if isAuthenticated() &&
+                       hasValidRole() &&
+                       isValidAuditLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny All
+    // ===============================================================
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

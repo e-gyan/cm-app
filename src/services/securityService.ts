@@ -8,6 +8,41 @@ export const sanitizeInput = (input: string): string => {
     .trim();
 };
 
+// Constant-time string comparison to reduce timing side-channels
+const timingSafeEqualStr = (a: string, b: string): boolean => {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+};
+
+// Redact PII (phone numbers, emails, GPS coordinates) from strings before AI calls or logs
+export const redactPiiText = (input: string): string => {
+  if (!input) return '';
+  return input
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED_EMAIL]')
+    .replace(/-?\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}/g, '[REDACTED_GPS]')
+    .replace(/(?:\+?\d[\d\s\-()]{6,}\d)/g, '[REDACTED_PHONE]');
+};
+
+// Mask phone numbers for privacy-safe display or exports
+export const maskPhoneNumber = (phone?: string): string => {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 4) return '****';
+  return `${'*'.repeat(Math.max(4, digits.length - 4))}${digits.slice(-4)}`;
+};
+
+// Strip sensitive credentials (passcode) before persisting a user object in browser storage
+export const sanitizeUserForStorage = <T extends { passcode?: string }>(user: T): T => {
+  if (!user) return user;
+  const copy = { ...user };
+  delete copy.passcode;
+  return copy;
+};
+
 // SHA-256 Hashing for Passcodes (Legacy support)
 export const hashString = async (message: string): Promise<string> => {
     if (!message) return '';
@@ -55,7 +90,7 @@ export const verifyPasscode = async (password: string, storedHash: string): Prom
     // Legacy support for SHA-256 hashes without a salt
     if (!storedHash.includes(':')) {
         const legacyHash = await hashString(password);
-        return legacyHash === storedHash;
+        return timingSafeEqualStr(legacyHash, storedHash);
     }
 
     const [saltHex, keyHex] = storedHash.split(':');
@@ -86,7 +121,7 @@ export const verifyPasscode = async (password: string, storedHash: string): Prom
     const exportedKey = await crypto.subtle.exportKey("raw", key);
     const derivedKeyHex = Array.from(new Uint8Array(exportedKey)).map(b => b.toString(16).padStart(2, '0')).join('');
 
-    return keyHex === derivedKeyHex;
+    return timingSafeEqualStr(keyHex, derivedKeyHex);
 };
 
 // Strict Schema Validation for Imported Data
