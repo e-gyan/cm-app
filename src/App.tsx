@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { LineChart, Line, ResponsiveContainer } from "recharts";
-import { subscribeToData, loadData, getInstantData, markNotificationRead, clearNotifications, recordActivityNotification, flushPendingWrites } from "./services/storageService";
+import { subscribeToData, loadData, getInstantData, markNotificationRead, clearNotifications, recordActivityNotification, flushPendingWrites, resetDemoData } from "./services/storageService";
+import { isDemoMode } from "./services/demoData";
 import { verifyPasscode } from "./services/storageService";
 import { AppData, Church, Member, MemberStatus, MemberType, Role, Notification as AppNotification } from "./types";
 import Dashboard from "./components/Dashboard";
@@ -42,7 +43,7 @@ import {
   Download,
 } from "lucide-react";
 import { DEFAULT_SETTINGS } from "./constants";
-import { matchesScope, getScopeDisplayLabel, formatMemberDisplayName } from "./lib/teacherDivision";
+import { matchesScope, getScopeDisplayLabel, formatMemberDisplayName, getEffectiveChurchConfigs } from "./lib/teacherDivision";
 import { APP_VERSION } from "./version";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ModalPortal } from "./components/ModalPortal";
@@ -444,6 +445,20 @@ const App: React.FC = () => {
     const init = async () => {
       // 1. Load local cache immediately to avoid any startup delay
       refreshData();
+
+      // Auto-sign-in when viewing the public /demo link
+      if (isDemoMode()) {
+        const demoData = getInstantData();
+        const demoAdmin = demoData.members.find((m) => m.id === "demo-admin-1") || demoData.members[0];
+        if (demoAdmin) {
+          setCurrentUser(demoAdmin);
+          setActiveBranchId("ALL");
+          setActiveChurch("CM");
+        }
+        setSyncStatus("Demo Sandbox");
+        setIsLoading(false);
+        return;
+      }
 
       const savedUserRaw = sessionStorage.getItem("currentUser") || localStorage.getItem("cmd_current_user");
       if (savedUserRaw) {
@@ -874,12 +889,12 @@ const App: React.FC = () => {
       if (cfg.promotionsAlertEnabled ?? cfg.promotionAlertsEnabled) {
         const weekKey = `cm_alert_promotions_${now.getFullYear()}_w${Math.ceil(now.getDate() / 7)}_${targetChurch}`;
         if (!localStorage.getItem(weekKey)) {
-          const ageLimits: Record<string, { to: string; age: number }> = {
-            I: { to: "K", age: 2 },
-            K: { to: "LJ", age: 6 },
-            LJ: { to: "UJ", age: 9 },
-            UJ: { to: "Teens", age: 13 },
-          };
+          const ageLimits: Record<string, { to: string; age: number }> = {};
+          getEffectiveChurchConfigs(data.settings).forEach((cfg) => {
+            if (cfg.maxAge > 0) {
+              ageLimits[cfg.code] = { to: cfg.nextChurch || "Teens", age: cfg.maxAge };
+            }
+          });
           const dueSoonKids = (data.members || []).filter((m) => {
             const rawDob = m.birthDate || (m as any).dob;
             if (!rawDob || m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED) return false;
@@ -1321,6 +1336,81 @@ const App: React.FC = () => {
       </aside>
 
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+        {/* Interactive Demo Mode Banner (/demo) */}
+        {isDemoMode() && (
+          <div className="bg-indigo-950 text-white px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-40 border-b border-indigo-800/80 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-extrabold uppercase tracking-wider text-[10px] shrink-0">
+                Demo Mode
+              </span>
+              <span className="text-indigo-200 font-medium truncate hidden sm:inline">
+                Interactive sandbox using sample data — changes never affect the live database.
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[10px] font-bold uppercase text-indigo-300 hidden md:inline mr-1">
+                View As:
+              </span>
+              {[
+                { id: "demo-admin-1", label: "Admin" },
+                { id: "demo-zonal-1", label: "Zonal Head" },
+                { id: "demo-branch-coord-1", label: "Branch Coord" },
+                { id: "demo-shep-uj-1", label: "Shepherd" },
+              ].map((preset) => {
+                const isActive = currentUser.id === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      const target = data.members.find((m) => m.id === preset.id);
+                      if (target) {
+                        setCurrentUser(target);
+                        if (target.role === "TEACHER") {
+                          setActiveChurch((target.assignedChurch as Church) || "UJ");
+                          setActiveBranchId(target.branchId || "demo-branch-main");
+                        } else if (target.role === "BRANCH_COORDINATOR") {
+                          setActiveChurch("All");
+                          setActiveBranchId(target.branchId || "demo-branch-main");
+                        } else if (target.role === "ZONAL_HEAD") {
+                          setActiveChurch("All");
+                          setActiveBranchId(`ZONE:${target.zoneId || "demo-zone-central"}`);
+                        } else {
+                          setActiveChurch("CM");
+                          setActiveBranchId("ALL");
+                        }
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                      isActive
+                        ? "bg-white text-indigo-950 shadow-xs"
+                        : "bg-indigo-900/80 text-indigo-200 hover:bg-indigo-800"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  resetDemoData();
+                  refreshData();
+                }}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-800/80 hover:bg-indigo-700 text-indigo-100 border border-indigo-700 transition-colors"
+                title="Reset all demo changes"
+              >
+                Reset
+              </button>
+              <a
+                href="/"
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-white/10 hover:bg-white/20 text-white transition-colors"
+              >
+                Exit
+              </a>
+            </div>
+          </div>
+        )}
         {/* Mobile Header */}
         <header className="bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-3 md:hidden flex items-center justify-between sticky top-0 z-30">
           {/* Brand */}

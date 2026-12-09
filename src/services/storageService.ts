@@ -21,6 +21,7 @@ import {
 import { DEFAULT_SETTINGS } from "../constants";
 import { verifyPasscode as verifyHash, hashPasscode as createHash } from "./securityService";
 import { isSundayAttendance, isCellAttendance } from "../lib/dateUtils";
+import { isDemoMode, createDemoDataset } from "./demoData";
 import {
   getEligibleShepherdsForChurch,
   areMembersInSameHousehold,
@@ -580,6 +581,12 @@ export const loadLocalCache = (): AppData | null => {
 
 // Returns synchronous cache immediately in 0ms so components render without waiting
 export const getInstantData = (): AppData => {
+  if (isDemoMode()) {
+    if (!memoryCache) {
+      memoryCache = createDemoDataset();
+    }
+    return memoryCache;
+  }
   if (memoryCache) return memoryCache;
   const local = loadLocalCache();
   if (local) {
@@ -589,7 +596,15 @@ export const getInstantData = (): AppData => {
   return parseAppDataDoc({});
 };
 
+export const resetDemoData = (): AppData => {
+  const fresh = createDemoDataset();
+  memoryCache = fresh;
+  notifySubscribers(fresh);
+  return fresh;
+};
+
 const saveLocalCache = (data: AppData) => {
+  if (isDemoMode()) return;
   try {
     localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(data));
   } catch (e) {
@@ -645,6 +660,9 @@ const fetchFromCloud = async (): Promise<AppData> => {
 };
 
 export const loadData = async (forceCloudRefresh: boolean = false): Promise<AppData> => {
+  if (isDemoMode()) {
+    return getInstantData();
+  }
   // If memory cache exists and no forced cloud refresh, return immediately
   if (memoryCache && !forceCloudRefresh) {
     return memoryCache;
@@ -688,6 +706,13 @@ export const loadData = async (forceCloudRefresh: boolean = false): Promise<AppD
 export const subscribeToData = (callback: (data: AppData) => void) => {
   activeSubscribers.add(callback);
 
+  if (isDemoMode()) {
+    callback(getInstantData());
+    return () => {
+      activeSubscribers.delete(callback);
+    };
+  }
+
   // If memory cache exists, deliver it immediately
   if (memoryCache) {
     callback(memoryCache);
@@ -727,6 +752,14 @@ let pendingUpdates: Partial<AppData> = {};
 let writeTimeout: any = null;
 
 export const flushPendingWrites = async () => {
+  if (isDemoMode()) {
+    if (writeTimeout) {
+      clearTimeout(writeTimeout);
+      writeTimeout = null;
+    }
+    pendingUpdates = {};
+    return;
+  }
   if (writeTimeout) {
     clearTimeout(writeTimeout);
     writeTimeout = null;

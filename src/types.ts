@@ -203,9 +203,18 @@ export interface RoleCategoryConfig {
   isBuiltIn?: boolean;
 }
 
+export interface ChurchUnitConfig {
+  code: string;
+  name: string;
+  minAge: number;
+  maxAge: number;
+  nextChurch?: string;
+}
+
 export interface AppSettings {
   organization?: AppOrganization;
   churches?: any;
+  churchConfigs?: ChurchUnitConfig[];
   features?: any;
   permissions?: Record<string, string[]>;
   themeColors?: any;

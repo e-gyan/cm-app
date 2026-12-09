@@ -1,4 +1,4 @@
-import { Member, MemberType, MemberStatus, AppOrganization, AppSettings, RoleCategoryConfig } from "../types";
+import { Member, MemberType, MemberStatus, AppOrganization, AppSettings, RoleCategoryConfig, ChurchUnitConfig } from "../types";
 
 export interface TeacherAssignment {
   teacher: Member;
@@ -39,6 +39,54 @@ export const isBranchHead = (m: Member): boolean => {
     role === "SUPER_ADMIN" ||
     name.includes("branch head") ||
     name.includes("coordinator")
+  );
+};
+
+export const DEFAULT_CHURCH_CONFIGS: ChurchUnitConfig[] = [
+  { code: "I", name: "Infants", minAge: 0, maxAge: 2, nextChurch: "K" },
+  { code: "K", name: "Kindergarten", minAge: 2, maxAge: 6, nextChurch: "LJ" },
+  { code: "LJ", name: "Lower Junior", minAge: 6, maxAge: 9, nextChurch: "UJ" },
+  { code: "UJ", name: "Upper Junior", minAge: 9, maxAge: 13, nextChurch: "Teens" },
+];
+
+export const getEffectiveChurchConfigs = (settings?: AppSettings): ChurchUnitConfig[] => {
+  const configured = settings?.churchConfigs && settings.churchConfigs.length > 0
+    ? [...settings.churchConfigs]
+    : [...DEFAULT_CHURCH_CONFIGS];
+
+  const churchCodes: string[] = Array.isArray(settings?.churches) && settings!.churches.length > 0
+    ? settings!.churches
+    : configured.map((c) => c.code);
+
+  const byCode = new Map<string, ChurchUnitConfig>();
+  configured.forEach((c) => byCode.set(c.code, c));
+
+  const merged: ChurchUnitConfig[] = [];
+  churchCodes.forEach((code) => {
+    const existing = byCode.get(code) || DEFAULT_CHURCH_CONFIGS.find((d) => d.code === code);
+    if (existing) {
+      merged.push(existing);
+    } else {
+      merged.push({ code, name: code, minAge: 0, maxAge: 13, nextChurch: "Teens" });
+    }
+  });
+
+  // Include any configured items not listed in settings.churches
+  configured.forEach((c) => {
+    if (!merged.some((m) => m.code === c.code)) {
+      merged.push(c);
+    }
+  });
+
+  return merged;
+};
+
+export const getChurchAgeRule = (
+  churchCode: string,
+  settings?: AppSettings,
+): ChurchUnitConfig | undefined => {
+  return getEffectiveChurchConfigs(settings).find(
+    (c) => c.code.toLowerCase() === (churchCode || "").toLowerCase(),
   );
 };
 

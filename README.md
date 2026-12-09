@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.13.5-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Ministerial%20Roles%20%2B%20Profile%20Alerts-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.14.0-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Demo%20Sandbox%20%2B%20Church%20Age%20Ranges-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 
@@ -102,13 +102,15 @@ The application uses a local-first, cloud-synchronized architecture designed for
 ### Reports and Insights (`ReportExport.tsx`)
 - **Role-Based WhatsApp Reports**: Generates formatted reports for Shepherds, Branch Coordinators (Mega Center template), Zonal Heads, and Directorate Heads. Formats First Timers as `Name (Gender | Parent Contact | Location)`.
 - **Dynamic Builder**: Bundles live system metrics across Day, Week, This Month, Quarter, Year, or Custom date ranges with Summary and Detailed modes.
-- **Due Soon and Attendance Watch**: Identifies children within 3 months of church age limits (`I to K` at 2, `K to LJ` at 6, `LJ to UJ` at 9, `UJ to Teens` at 13) and members below 50% attendance.
+- **Due Soon and Attendance Watch**: Identifies children within 3 months of each church unit's configured age range (default `I to K` at 2, `K to LJ` at 6, `LJ to UJ` at 9, `UJ to Teens` at 13 — editable in Settings) and members below 50% attendance.
 - **Shepherd Division**: Displays balanced member allocations scoped by role and church.
 
 ### Settings and Configuration (`Settings.tsx`)
 - **Components and Attendance**: Configures Role Categories (add, edit, enable, disable, or delete shepherd and member categories with optional report title prefixes), FNF grouping, annual attendance days, Sunday Attendance Auto-Prefill (Weeks, Months, Quarter, Yearly), badge counters, and PWA notification schedules.
 - **Shepherd Allocations (`ShepherdAllocationManager.tsx`)**: Redesigned pastoral allocation workspace with coverage progress bar, per-shepherd capacity meters, load status filters (`All`, `High`, `Balanced`, `Open`), responsive Transfer and Bulk Actions card controls, visible mobile Link Family pills, and side-by-side direct transfer mode.
+- **Church Units and Age Ranges**: Add, edit, or remove church units and configure each unit's display name, min/max age range, and next-church transition target, updating promotion badges, Due Soon reports, and automated alerts live.
 - **Organization Structure and Role-Scoped Isolation**: Manages directorates, zones, branches, and per-branch church units with live cascading updates, canonical scope matching for Zonal Heads (entire zone and all its branches), Branch Coordinators (assigned branch), and Admins (branch, zone, or full directorate), and strict isolation so empty locations never display records from other branches or zones.
+- **Interactive Demo Route (`/demo`)**: Visiting `/demo` (or `?demo=1`) launches a self-contained sandbox with realistic sample data, automatic sign-in, a live role switcher (`Admin`, `Zonal Head`, `Branch Coord`, `Shepherd`), and one-click Reset without reading from or writing to the live database.
 - **RBAC and Theme Palettes**: Configures granular role permissions and dynamic church color palettes.
 
 ### Ministry App Suite Switcher (`AppSuiteSwitcher.tsx`)

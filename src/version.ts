@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.13.5";
-export const APP_RELEASE_NAME = "Responsive Shepherd DOB Text Visibility";
+export const APP_VERSION = "1.14.0";
+export const APP_RELEASE_NAME = "Interactive /demo Sandbox and Configurable Church Age Ranges";
 export const APP_BUILD_DATE = "2026-12-09";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.14.0",
+    date: "2026-12-09",
+    title: "Interactive /demo Sandbox and Configurable Church Age Ranges",
+    badge: "Current Release",
+    changes: [
+      "Added a public interactive /demo route (your-domain/demo) powered by an isolated in-memory demo dataset with auto-login, a live Role Switcher (Admin, Zonal Head, Branch Coord, Shepherd), and one-click Reset so you can showcase every feature safely without touching the live Firestore database.",
+      "Upgraded Settings -> Church Branches into a full Church Units and Age Ranges manager allowing admins to add, modify, and configure min/max transition ages and next-church progression for existing and new church units, dynamically reflected across People Hub promotions, Due Soon reports, and automated transition alerts.",
+    ],
+  },
+  {
     version: "1.13.5",
     date: "2026-12-09",
     title: "Responsive Shepherd DOB Text Visibility",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Refined Shepherd Date of Birth DD and Month selector proportions and contrast so selected values remain fully legible across mobile, tablet, and desktop screens.",
     ],

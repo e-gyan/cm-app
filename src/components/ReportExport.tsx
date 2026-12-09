@@ -62,6 +62,7 @@ import {
   matchesScope,
   getScopeDisplayLabel,
   formatMemberDisplayName,
+  getEffectiveChurchConfigs,
 } from "../lib/teacherDivision";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
@@ -2043,39 +2044,33 @@ const ReportExport: React.FC<ReportExportProps> = ({
     return ids;
   }, [isLeadershipViewer, data.members, divisions, shepherdOwnChurch, currentUser.id, currentUser.name]);
 
-  const TRANSITION_RULES: Record<
-    string,
-    { from: string; to: string; targetAge: number; label: string; badgeColor: string }
-  > = {
-    I: {
-      from: "I",
-      to: "K",
-      targetAge: 2,
-      label: "I → K (Age 2)",
-      badgeColor: "bg-pink-100 text-pink-700 border-pink-200",
-    },
-    K: {
-      from: "K",
-      to: "LJ",
-      targetAge: 6,
-      label: "K → LJ (Age 6)",
-      badgeColor: "bg-amber-100 text-amber-700 border-amber-200",
-    },
-    LJ: {
-      from: "LJ",
-      to: "UJ",
-      targetAge: 9,
-      label: "LJ → UJ (Age 9)",
-      badgeColor: "bg-blue-100 text-blue-700 border-blue-200",
-    },
-    UJ: {
-      from: "UJ",
-      to: "Teens",
-      targetAge: 13,
-      label: "UJ → Teens (Age 13)",
-      badgeColor: "bg-purple-100 text-purple-700 border-purple-200",
-    },
-  };
+  const TRANSITION_RULES = useMemo(() => {
+    const badgePalette = [
+      "bg-pink-100 text-pink-700 border-pink-200",
+      "bg-amber-100 text-amber-700 border-amber-200",
+      "bg-blue-100 text-blue-700 border-blue-200",
+      "bg-purple-100 text-purple-700 border-purple-200",
+      "bg-teal-100 text-teal-700 border-teal-200",
+      "bg-indigo-100 text-indigo-700 border-indigo-200",
+    ];
+    const rules: Record<
+      string,
+      { from: string; to: string; targetAge: number; label: string; badgeColor: string }
+    > = {};
+    getEffectiveChurchConfigs(data.settings).forEach((cfg, idx) => {
+      if (cfg.maxAge > 0) {
+        const to = cfg.nextChurch || "Teens";
+        rules[cfg.code] = {
+          from: cfg.code,
+          to,
+          targetAge: cfg.maxAge,
+          label: `${cfg.code} → ${to} (Age ${cfg.maxAge})`,
+          badgeColor: badgePalette[idx % badgePalette.length],
+        };
+      }
+    });
+    return rules;
+  }, [data.settings]);
 
   const promotionsDueList = useMemo(() => {
     const today = new Date();

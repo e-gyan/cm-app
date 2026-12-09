@@ -72,6 +72,7 @@ import {
   isMinisterialType,
   STAFF_MEMBER_TYPES,
   getEffectiveRoleCategories,
+  getChurchAgeRule,
 } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
 import { PhotoStudioModal } from "./PhotoStudioModal";
@@ -965,13 +966,12 @@ const MembersList: React.FC<MembersListProps> = ({
         progress: 0
       };
 
-    let targetAge = 13;
-    let prevAge = 10;
-    if (assignedChurch === "I") { targetAge = 2; prevAge = 0; }
-    else if (assignedChurch === "K") { targetAge = 6; prevAge = 2; }
-    else if (assignedChurch === "LJ") { targetAge = 9; prevAge = 6; }
-    else if (assignedChurch === "UJ") { targetAge = 13; prevAge = 9; }
-    else return { label: "NO", colorClass: "bg-slate-50 text-slate-500 border-slate-200", progress: 0 };
+    const ageRule = getChurchAgeRule(assignedChurch, data.settings);
+    if (!ageRule || ageRule.maxAge <= 0) {
+      return { label: "NO", colorClass: "bg-slate-50 text-slate-500 border-slate-200", progress: 0 };
+    }
+    const targetAge = ageRule.maxAge;
+    const prevAge = Math.max(0, ageRule.minAge);
 
     const birth = new Date(birthDateStr);
     const today = new Date();

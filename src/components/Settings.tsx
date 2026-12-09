@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { AppData, Member, AppSettings, RoleCategoryConfig } from "../types";
+import { AppData, Member, AppSettings, RoleCategoryConfig, ChurchUnitConfig } from "../types";
 import { updateSettings, renameBranchCascade, renameZoneCascade, regroupFnfAndFirstTimers } from "../services/storageService";
-import { getEffectiveRoleCategories } from "../lib/teacherDivision";
+import { getEffectiveRoleCategories, getEffectiveChurchConfigs } from "../lib/teacherDivision";
 import { hasRoleSubfeature } from "../lib/permissions";
 import { doc, getDoc } from "firebase/firestore";
 import { db, loginWithGoogle } from "../services/firebase";
@@ -113,6 +113,12 @@ const Settings: React.FC<SettingsProps> = ({
   const [permsSaveSuccess, setPermsSaveSuccess] = useState(false);
 
   const [newChurch, setNewChurch] = useState("");
+  const [newChurchName, setNewChurchName] = useState("");
+  const [newChurchMinAge, setNewChurchMinAge] = useState<string>("0");
+  const [newChurchMaxAge, setNewChurchMaxAge] = useState<string>("13");
+  const [newChurchNext, setNewChurchNext] = useState<string>("Teens");
+  const [editingChurchCode, setEditingChurchCode] = useState<string | null>(null);
+  const [editingChurchDraft, setEditingChurchDraft] = useState<ChurchUnitConfig | null>(null);
   const [statusMsg, setStatusMsg] = useState<{
     type: "success" | "error";
     text: string;
@@ -1761,56 +1767,309 @@ const Settings: React.FC<SettingsProps> = ({
           )}
 
           {/* CHURCHES TAB */}
-          {activeTab === "CHURCHES"&& (
-            <div className="space-y-6">
-              <div className="flex justify-between items-center">
-                <h3 className="font-bold text-lg text-slate-800">
-                  Manage Branches
-                </h3>
-                <span className="text-xs bg-slate-100 text-slate-500 px-2 py-1 rounded">
-                  Drag and drop support coming soon
-                </span>
-              </div>
+          {activeTab === "CHURCHES" && (() => {
+            const churchConfigs = getEffectiveChurchConfigs(localSettings);
 
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="New Branch Name (e.g. North Legon)"
-                  className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"
-                  value={newChurch}
-                  onChange={(e) => setNewChurch(e.target.value)}
-                />
-                <button
-                  onClick={handleAddChurch}
-                  className="px-4 bg-indigo-600 text-white rounded-xl font-bold"
-                >
-                  <Save size={18} />
-                </button>
-              </div>
+            const persistChurchConfigs = async (nextConfigs: ChurchUnitConfig[]) => {
+              const nextCodes = nextConfigs.map((c) => c.code);
+              const updated = {
+                ...localSettings,
+                churches: nextCodes,
+                churchConfigs: nextConfigs,
+              };
+              setLocalSettings(updated);
+              try {
+                await updateSettings(updated);
+                onUpdate();
+                setStatusMsg({ type: "success", text: "Church units and age ranges updated across the app." });
+                setTimeout(() => setStatusMsg(null), 3000);
+              } catch (err) {
+                console.error("Failed to save church configs:", err);
+                setStatusMsg({ type: "error", text: "Failed to save church unit changes." });
+              }
+            };
 
-              <div className="space-y-2">
-                {(localSettings.churches || ["UJ", "LJ", "K", "I", "N"]).map((church, idx) => (
-                  <div
-                    key={church}
-                    className="flex justify-between items-center p-3 border border-slate-100 rounded-xl hover:bg-slate-50 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-bold">
-                        {idx + 1}
-                      </div>
-                      <span className="font-bold text-slate-700">{church}</span>
+            const handleCreateChurchUnit = () => {
+              const code = newChurch.trim().toUpperCase();
+              if (!code) return;
+              if (churchConfigs.some((c) => c.code.toUpperCase() === code)) {
+                setStatusMsg({ type: "error", text: `Church "${code}" already exists.` });
+                setTimeout(() => setStatusMsg(null), 3000);
+                return;
+              }
+              const minAge = Math.max(0, parseInt(newChurchMinAge, 10) || 0);
+              const maxAge = Math.max(minAge + 1, parseInt(newChurchMaxAge, 10) || minAge + 2);
+              const nextItem: ChurchUnitConfig = {
+                code,
+                name: newChurchName.trim() || code,
+                minAge,
+                maxAge,
+                nextChurch: newChurchNext.trim() || "Teens",
+              };
+              persistChurchConfigs([...churchConfigs, nextItem]);
+              setNewChurch("");
+              setNewChurchName("");
+              setNewChurchMinAge("0");
+              setNewChurchMaxAge("13");
+              setNewChurchNext("Teens");
+            };
+
+            const handleSaveChurchEdit = () => {
+              if (!editingChurchCode || !editingChurchDraft) return;
+              const minAge = Math.max(0, Number(editingChurchDraft.minAge) || 0);
+              const maxAge = Math.max(minAge + 1, Number(editingChurchDraft.maxAge) || minAge + 1);
+              const updatedList = churchConfigs.map((c) =>
+                c.code === editingChurchCode
+                  ? {
+                      ...c,
+                      name: editingChurchDraft.name.trim() || c.code,
+                      minAge,
+                      maxAge,
+                      nextChurch: editingChurchDraft.nextChurch?.trim() || "Teens",
+                    }
+                  : c
+              );
+              setEditingChurchCode(null);
+              setEditingChurchDraft(null);
+              persistChurchConfigs(updatedList);
+            };
+
+            const handleDeleteChurchUnit = (code: string) => {
+              if (!window.confirm(`Remove church "${code}" from active list? Historic records will remain.`)) return;
+              persistChurchConfigs(churchConfigs.filter((c) => c.code !== code));
+            };
+
+            return (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="font-extrabold text-xl text-slate-800 flex items-center gap-2">
+                    <Building2 size={20} className="text-indigo-600" />
+                    Church Units and Age Ranges
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Add or modify church units and age ranges used for promotions, Due Soon alerts, and reports.
+                  </p>
+                </div>
+
+                {/* Add New Church Unit */}
+                <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                    Add Church Unit
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="col-span-1 sm:col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">Code</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. N"
+                        value={newChurch}
+                        onChange={(e) => setNewChurch(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
                     </div>
-                    <button
-                      onClick={() => handleRemoveChurch(church)}
-                      className="text-slate-400 hover:text-red-500 transition-colors"
-                    >
-                      <AlertCircle size={18} />
-                    </button>
+                    <div className="col-span-1 sm:col-span-3">
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">Display Name</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Nursery"
+                        value={newChurchName}
+                        onChange={(e) => setNewChurchName(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">Min Age</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={25}
+                        value={newChurchMinAge}
+                        onChange={(e) => setNewChurchMinAge(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">Max Age</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={newChurchMaxAge}
+                        onChange={(e) => setNewChurchMaxAge(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-2">
+                      <label className="text-[10px] font-bold text-slate-500 block mb-1">Next Church</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Teens"
+                        value={newChurchNext}
+                        onChange={(e) => setNewChurchNext(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-1">
+                      <button
+                        type="button"
+                        onClick={handleCreateChurchUnit}
+                        disabled={!newChurch.trim()}
+                        className="w-full py-2 px-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all"
+                      >
+                        <Plus size={14} /> Add
+                      </button>
+                    </div>
                   </div>
-                ))}
+                </div>
+
+                {/* Existing Church Units List */}
+                <div className="space-y-2.5">
+                  {churchConfigs.map((cfg, idx) => {
+                    const isEditing = editingChurchCode === cfg.code && editingChurchDraft;
+                    return (
+                      <div
+                        key={cfg.code}
+                        className="p-3.5 bg-white border border-slate-200/80 rounded-2xl hover:border-indigo-200 transition-all"
+                      >
+                        {isEditing ? (
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+                              <div className="col-span-2 sm:col-span-4">
+                                <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                                  Name ({cfg.code})
+                                </label>
+                                <input
+                                  type="text"
+                                  value={editingChurchDraft.name}
+                                  onChange={(e) =>
+                                    setEditingChurchDraft({ ...editingChurchDraft, name: e.target.value })
+                                  }
+                                  className="w-full px-3 py-2 bg-slate-50 border border-indigo-400 rounded-xl text-xs font-bold text-slate-800 outline-none"
+                                />
+                              </div>
+                              <div className="col-span-1 sm:col-span-2">
+                                <label className="text-[10px] font-bold text-slate-500 block mb-1">Min Age</label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={25}
+                                  value={editingChurchDraft.minAge}
+                                  onChange={(e) =>
+                                    setEditingChurchDraft({
+                                      ...editingChurchDraft,
+                                      minAge: parseInt(e.target.value, 10) || 0,
+                                    })
+                                  }
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
+                                />
+                              </div>
+                              <div className="col-span-1 sm:col-span-2">
+                                <label className="text-[10px] font-bold text-slate-500 block mb-1">Max Age</label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={30}
+                                  value={editingChurchDraft.maxAge}
+                                  onChange={(e) =>
+                                    setEditingChurchDraft({
+                                      ...editingChurchDraft,
+                                      maxAge: parseInt(e.target.value, 10) || 1,
+                                    })
+                                  }
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
+                                />
+                              </div>
+                              <div className="col-span-2 sm:col-span-4">
+                                <label className="text-[10px] font-bold text-slate-500 block mb-1">Moves To</label>
+                                <input
+                                  type="text"
+                                  value={editingChurchDraft.nextChurch || ""}
+                                  onChange={(e) =>
+                                    setEditingChurchDraft({
+                                      ...editingChurchDraft,
+                                      nextChurch: e.target.value,
+                                    })
+                                  }
+                                  placeholder="e.g. K, LJ, UJ, Teens"
+                                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 outline-none"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={handleSaveChurchEdit}
+                                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1"
+                              >
+                                <Check size={13} /> Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingChurchCode(null);
+                                  setEditingChurchDraft(null);
+                                }}
+                                className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-bold"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/70 flex items-center justify-center text-xs font-black shrink-0">
+                                {cfg.code}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-extrabold text-sm text-slate-800 flex items-center gap-2 flex-wrap">
+                                  <span>{cfg.name}</span>
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                    #{idx + 1}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 mt-1 flex-wrap text-[11px] font-semibold">
+                                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                                    Ages {cfg.minAge} – {cfg.maxAge} yrs
+                                  </span>
+                                  {cfg.nextChurch && (
+                                    <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200/70">
+                                      Transitions to {cfg.nextChurch} at age {cfg.maxAge}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingChurchCode(cfg.code);
+                                  setEditingChurchDraft({ ...cfg });
+                                }}
+                                className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors"
+                              >
+                                <Edit2 size={12} /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteChurchUnit(cfg.code)}
+                                className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
+                                title="Remove church unit"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ORGANIZATION TAB */}
           {activeTab === "ORGANIZATION" && (
