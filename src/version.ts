@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.14.1";
-export const APP_RELEASE_NAME = "Database-Synced Role Permissions and Optional Prayer Wall Auto-Generation";
+export const APP_VERSION = "1.14.2";
+export const APP_RELEASE_NAME = "Foreground and Offline Mobile Notification Alerts";
 export const APP_BUILD_DATE = "2026-12-09";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.14.2",
+    date: "2026-12-09",
+    title: "Foreground and Offline Mobile Notification Alerts",
+    badge: "Current Release",
+    changes: [
+      "Upgraded notification alerts to fire on mobile while the app is open, both online and offline, using Service Worker device notifications, gentle haptic vibration, and a live in-app alert banner.",
+    ],
+  },
+  {
     version: "1.14.1",
     date: "2026-12-09",
     title: "Database-Synced Role Permissions and Optional Prayer Wall Auto-Generation",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Synced latest database role permissions immediately on login and enforced configured subfeature permissions across People Hub, Attendance, Outreach, Reports, and Settings so every user group sees only their authorized modules and tabs.",
       "Disabled automatic weekly Prayer Wall generation by default for shepherds and added an Auto-Generate ON/OFF toggle right inside Outreach -> Prayer Wall backed by database settings.",

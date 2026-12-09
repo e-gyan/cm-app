@@ -1,6 +1,6 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.14.1-indigo.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.14.2-indigo.svg)](src/version.ts)
 [![Release](https://img.shields.io/badge/release-Demo%20Sandbox%20%2B%20Church%20Age%20Ranges-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
@@ -18,7 +18,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **Data Layer**: Cloud Firestore (`appData/main`) paired with an in-memory and `localStorage` cache (`getInstantData()`) and an offline write queue (`cm_offline_pending_writes`).
 - **Media Storage**: Firebase Cloud Storage (`members/photos/{id}.webp`) with a Firestore collection fallback (`memberPhotos/{id}`).
 - **AI Processing**: Background Web Worker (`src/workers/cutoutWorker.ts`) for `@imgly/background-removal` portrait isolation and Google GenAI (`@google/genai`) for executive insights.
-- **Progressive Web App (PWA)**: Installable on Android and iOS via `public/manifest.json` and `public/sw.js` with push notification support.
+- **Progressive Web App (PWA)**: Installable on Android and iOS via `public/manifest.json` and `public/sw.js` with foreground, background, and offline mobile notification alerts via Service Worker, in-app alert banners, and haptic feedback.
 
 ```text
 ├── public/

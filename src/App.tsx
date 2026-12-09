@@ -326,6 +326,57 @@ const App: React.FC = () => {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
+  const [liveAlertToast, setLiveAlertToast] = useState<{
+    id: string;
+    title: string;
+    body: string;
+    isOffline: boolean;
+  } | null>(null);
+  const hasSeededNotifsRef = React.useRef<boolean>(false);
+  const alertToastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerMobileFriendlyAlert = useCallback(async (title: string, body: string) => {
+    if (typeof window === "undefined") return;
+    const isOffline = navigator.onLine === false;
+
+    // 1. Always show in-app foreground alert banner (works online & offline while app is open)
+    setLiveAlertToast({
+      id: `${Date.now()}-${Math.random()}`,
+      title,
+      body,
+      isOffline,
+    });
+    if (alertToastTimerRef.current) clearTimeout(alertToastTimerRef.current);
+    alertToastTimerRef.current = setTimeout(() => {
+      setLiveAlertToast(null);
+    }, 7500);
+
+    // 2. Gentle mobile haptic vibration when supported
+    try {
+      if ("vibrate" in navigator && typeof navigator.vibrate === "function") {
+        navigator.vibrate([140, 60, 140]);
+      }
+    } catch {}
+
+    // 3. OS / Device Notification via Service Worker (works on mobile PWAs while open AND offline)
+    if ("Notification" in window && Notification.permission === "granted") {
+      try {
+        if ("serviceWorker" in navigator) {
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification(title, {
+            body,
+            icon: "/icon-192.svg",
+            badge: "/icon-192.svg",
+            tag: `cm-alert-${title}`,
+          });
+          return;
+        }
+        new Notification(title, { body, icon: "/icon-192.svg" });
+      } catch (e) {
+        console.warn("Could not dispatch device notification:", e);
+      }
+    }
+  }, []);
   const [activeSuiteApp, setActiveSuiteApp] = useState<ActiveSuiteView>("cm-app");
   const [deferredPwaPrompt, setDeferredPwaPrompt] = useState<any>(null);
   const [isPwaInstalled, setIsPwaInstalled] = useState<boolean>(false);
@@ -744,58 +795,33 @@ const App: React.FC = () => {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [data.notifications, activeChurch, activeBranchId, currentUser, isSuperAdminUser, data.settings.organization]);
 
-  // Dispatch browser desktop notifications when new activities occur in user context
+  // Dispatch mobile-friendly foreground & OS notifications when new activities arrive (online & offline)
   useEffect(() => {
-    if (!currentUser || myNotifications.length === 0) return;
+    if (!currentUser) return;
+    if (!hasSeededNotifsRef.current) {
+      prevNotificationIds.current = new Set(myNotifications.map((n) => n.id));
+      hasSeededNotifsRef.current = true;
+      return;
+    }
+    if (myNotifications.length === 0) return;
 
     const newItems = myNotifications.filter((n) => !prevNotificationIds.current.has(n.id));
-
     if (newItems.length > 0) {
-      if (
-        typeof window !== "undefined" &&
-        "Notification" in window &&
-        Notification.permission === "granted" &&
-        document.visibilityState === "hidden"
-      ) {
-        newItems.slice(0, 3).forEach((n) => {
-          try {
-            new Notification("Children's Ministry Activity", {
-              body: n.message,
-              icon: "/favicon.ico",
-            });
-          } catch (e) {
-            console.warn("Could not dispatch browser notification", e);
-          }
-        });
-      }
+      const latest = newItems[0];
+      triggerMobileFriendlyAlert("Children's Ministry Alert", latest.message);
     }
 
     prevNotificationIds.current = new Set(myNotifications.map((n) => n.id));
-  }, [myNotifications, currentUser]);
+  }, [myNotifications, currentUser, triggerMobileFriendlyAlert]);
 
-  // Scheduled Accountability Notification Engine (Prayer, Outreach, Sunday Reporting, Promotions)
+  // Scheduled Accountability Notification Engine (runs locally online & offline, foreground & background)
   useEffect(() => {
     if (!currentUser) return;
     const cfg = data.settings.notificationConfig || DEFAULT_SETTINGS.notificationConfig;
     if (!cfg || !cfg.enabled) return;
 
     const dispatchDeviceNotification = async (title: string, body: string) => {
-      if (typeof window === "undefined" || !("Notification" in window)) return;
-      if (Notification.permission !== "granted") return;
-      try {
-        if ("serviceWorker" in navigator) {
-          const reg = await navigator.serviceWorker.ready;
-          await reg.showNotification(title, {
-            body,
-            icon: "/icon-192.svg",
-            badge: "/icon-192.svg",
-          });
-          return;
-        }
-        new Notification(title, { body, icon: "/icon-192.svg" });
-      } catch (e) {
-        console.warn("Failed to show device notification:", e);
-      }
+      await triggerMobileFriendlyAlert(title, body);
     };
 
     const runAccountabilityCheck = () => {
@@ -1346,6 +1372,39 @@ const App: React.FC = () => {
       </aside>
 
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
+        {/* Live Foreground Mobile/Offline Notification Alert Toast */}
+        {liveAlertToast && (
+          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[140] w-[calc(100vw-1.5rem)] max-w-md animate-in fade-in slide-in-from-top-3">
+            <div className="bg-slate-900/95 backdrop-blur-md text-white p-3.5 rounded-2xl shadow-2xl border border-indigo-500/40 flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-indigo-600/30 border border-indigo-400/40 text-indigo-300 flex items-center justify-center shrink-0 mt-0.5">
+                <Bell size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-extrabold text-xs text-white">
+                    {liveAlertToast.title}
+                  </span>
+                  {liveAlertToast.isOffline && (
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                      Offline Alert
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-200 mt-0.5 leading-snug break-words">
+                  {liveAlertToast.body}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLiveAlertToast(null)}
+                className="p-1 text-slate-400 hover:text-white rounded-lg transition-colors shrink-0"
+                aria-label="Dismiss alert"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
         {/* Interactive Demo Mode Banner (/demo) */}
         {isDemoMode() && (
           <div className="bg-indigo-950 text-white px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-40 border-b border-indigo-800/80 shrink-0">
