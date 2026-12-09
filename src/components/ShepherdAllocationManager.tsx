@@ -23,7 +23,6 @@ import {
   Users,
   UserCheck,
   ArrowRightLeft,
-  Sparkles,
   Save,
   RotateCcw,
   Search,
@@ -273,26 +272,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
     }
   };
 
-  // Auto-clean: unassign any FNFs and First Timers (Visitors) who currently have assigned shepherds
-  useEffect(() => {
-    const fnfsOrVisitorsWithShepherd = workingMembers.filter(
-      (m) => isFnfOrVisitor(m) && !!m.assignedTeacherId
-    );
-
-    if (fnfsOrVisitorsWithShepherd.length > 0) {
-      const cleaned = workingMembers.map((m) => {
-        if (isFnfOrVisitor(m) && m.assignedTeacherId) {
-          const up = { ...m };
-          delete up.assignedTeacherId;
-          up.assignedTeacherId = undefined;
-          setHookedTeacherId(up, undefined);
-          return up;
-        }
-        return m;
-      });
-      persistChanges(cleaned);
-    }
-  }, [workingMembers]);
+  // Explicitly assigned FNFs and First Timers remain assigned to their shepherd for Outreach care
 
   // Record movement & update working copy with instant DB persistence
   const executeMove = async (
@@ -657,7 +637,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
               className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-all flex items-center gap-1.5 shadow-sm shadow-indigo-200 active:scale-95 disabled:opacity-40"
               title="Automatically distribute all children equally while keeping siblings together"
             >
-              <Sparkles size={14} /> Auto-Balance
+              <ArrowRightLeft size={14} /> Auto-Balance
             </button>
 
             <button
@@ -907,7 +887,7 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
               onClick={handleDistributeUnassigned}
               className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 self-start sm:self-center active:scale-95"
             >
-              <Sparkles size={14} /> Distribute Unassigned Evenly
+              <Users size={14} /> Distribute Unassigned Evenly
             </button>
           </div>
 
@@ -960,10 +940,11 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
                         <button
                           type="button"
                           onClick={() => setFamilyManagingChild(child)}
-                          className="text-[9px] text-slate-400 hover:text-indigo-600 font-medium opacity-70 hover:opacity-100"
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 px-2 py-0.5 rounded-md transition-colors"
                           title="Click to link siblings or manage family"
                         >
-                          + Link
+                          <Link2 size={10} />
+                          <span>Link Family</span>
                         </button>
                       )}
                       {child.parentPhone && (
@@ -1117,10 +1098,11 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
                               <button
                                 type="button"
                                 onClick={() => setFamilyManagingChild(child)}
-                                className="text-[10px] text-slate-400 hover:text-indigo-600 font-medium inline-flex items-center gap-0.5 opacity-60 hover:opacity-100 transition-opacity"
+                                className="text-[10px] text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-md transition-colors"
                                 title="Click to link siblings or manage family"
                               >
-                                <span>+ Link Family</span>
+                                <Link2 size={10} />
+                                <span>Link Family</span>
                               </button>
                             )}
                           </div>
@@ -1310,10 +1292,11 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
                               <button
                                 type="button"
                                 onClick={() => setFamilyManagingChild(child)}
-                                className="text-[10px] text-slate-400 hover:text-indigo-600 font-medium inline-flex items-center gap-0.5 opacity-60 hover:opacity-100 transition-opacity"
+                                className="text-[10px] text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/80 font-bold inline-flex items-center gap-1 px-2 py-0.5 rounded-md transition-colors"
                                 title="Click to link siblings or manage family"
                               >
-                                <span>+ Link Family</span>
+                                <Link2 size={10} />
+                                <span>Link Family</span>
                               </button>
                             )}
                           </div>
@@ -1374,52 +1357,55 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
 
                     {/* Shepherd Header */}
                     <div className="p-4 bg-white border-b border-slate-100 space-y-3">
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="relative shrink-0">
-                            <MemberAvatar member={shepherd} size="md" className="ring-2 ring-indigo-100" />
-                            <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 border-2 border-white flex items-center justify-center text-white shadow-2xs">
-                              <ShieldCheck size={9} />
-                            </div>
-                          </div>
-
-                          <div className="min-w-0">
-                            <h4 className="font-extrabold text-sm text-slate-900 leading-snug break-normal whitespace-normal">
-                              {formatMemberDisplayName(shepherd)}
-                            </h4>
-                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeBg}`}>
-                                {loadLabel}
-                              </span>
-                              {shepherd.branchId && (
-                                <span className="text-[10px] text-slate-500 font-semibold bg-slate-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                                  <MapPin size={9} className="text-slate-400" />
-                                  <span>
-                                    {getBranchDisplayName(shepherd.branchId, data.settings?.organization)}
-                                  </span>
-                                </span>
-                              )}
-                            </div>
+                      {/* Identity Row (full width for name and badges) */}
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="relative shrink-0">
+                          <MemberAvatar member={shepherd} size="md" className="ring-2 ring-indigo-100" />
+                          <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-indigo-600 border-2 border-white flex items-center justify-center text-white shadow-2xs">
+                            <ShieldCheck size={9} />
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {eligibleShepherds.length >= 2 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setLeftShepherdId(shepherd.id);
-                                const other = eligibleShepherds.find((s) => s.id !== shepherd.id);
-                                if (other) setRightShepherdId(other.id);
-                                setViewMode("SIDE_BY_SIDE");
-                              }}
-                              className="p-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl transition-colors"
-                              title="Open in Side-by-Side Transfer Mode"
-                            >
-                              <ArrowRightLeft size={14} />
-                            </button>
-                          )}
+                        <div className="min-w-0 flex-1">
+                          <h4 className="font-extrabold text-sm text-slate-900 leading-snug break-normal whitespace-normal">
+                            {formatMemberDisplayName(shepherd, data.settings)}
+                          </h4>
+                          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeBg}`}>
+                              {loadLabel}
+                            </span>
+                            {shepherd.branchId && (
+                              <span className="text-[10px] text-slate-500 font-semibold bg-slate-100 px-2 py-0.5 rounded-full flex items-center gap-1">
+                                <MapPin size={9} className="text-slate-400" />
+                                <span>
+                                  {getBranchDisplayName(shepherd.branchId, data.settings?.organization)}
+                                </span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
 
+                      {/* Responsive Action Controls Row (clean on mobile, tablet, and desktop) */}
+                      <div className={`grid gap-2 ${eligibleShepherds.length >= 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+                        {eligibleShepherds.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLeftShepherdId(shepherd.id);
+                              const other = eligibleShepherds.find((s) => s.id !== shepherd.id);
+                              if (other) setRightShepherdId(other.id);
+                              setViewMode("SIDE_BY_SIDE");
+                            }}
+                            className="w-full py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all active:scale-95"
+                            title="Open in Side-by-Side Transfer Mode"
+                          >
+                            <ArrowRightLeft size={13} />
+                            <span>Transfer</span>
+                          </button>
+                        )}
+
+                        <div className="relative w-full">
                           <select
                             value=""
                             onChange={(e) => {
@@ -1432,19 +1418,20 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
                                 moveAllChildrenFromShepherd(shepherd.id, targetId);
                               }
                             }}
-                            className="text-[11px] bg-slate-50 border border-slate-200 text-slate-700 font-bold rounded-xl px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 hover:border-slate-300 cursor-pointer transition-all"
+                            className="w-full appearance-none text-xs bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold rounded-xl pl-3 pr-7 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-200 cursor-pointer transition-all"
                             title="Bulk Shepherd Actions"
                           >
-                            <option value="">Actions</option>
+                            <option value="">Bulk Actions</option>
                             {eligibleShepherds
                               .filter((s) => s.id !== shepherd.id)
                               .map((other) => (
                                 <option key={other.id} value={`MOVE_ALL_TO:${other.id}`}>
-                                  Move all to {other.name}
+                                  Move all to {formatMemberDisplayName(other, data.settings)}
                                 </option>
                               ))}
                             <option value="UNASSIGN_ALL">Unassign all</option>
                           </select>
+                          <ChevronDown size={13} className="text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
                         </div>
                       </div>
 

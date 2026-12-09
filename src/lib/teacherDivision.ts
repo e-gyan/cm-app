@@ -1,4 +1,4 @@
-import { Member, MemberType, MemberStatus, AppOrganization } from "../types";
+import { Member, MemberType, MemberStatus, AppOrganization, AppSettings, RoleCategoryConfig } from "../types";
 
 export interface TeacherAssignment {
   teacher: Member;
@@ -42,6 +42,25 @@ export const isBranchHead = (m: Member): boolean => {
   );
 };
 
+export const DEFAULT_ROLE_CATEGORIES: RoleCategoryConfig[] = [
+  { id: "role-shepherd", name: MemberType.TEACHER, label: "Shepherd", group: "SHEPHERD", enabled: true, isBuiltIn: true },
+  { id: "role-pastor", name: MemberType.PASTOR, label: "Pastor", group: "SHEPHERD", titlePrefix: "Pastor", enabled: true, isBuiltIn: true },
+  { id: "role-rev", name: MemberType.REV, label: "Rev.", group: "SHEPHERD", titlePrefix: "Rev.", enabled: true, isBuiltIn: true },
+  { id: "role-bishop", name: MemberType.BISHOP, label: "Bishop", group: "SHEPHERD", titlePrefix: "Bishop", enabled: true, isBuiltIn: true },
+  { id: "role-helper", name: MemberType.HELPER, label: "Helper", group: "SHEPHERD", enabled: true, isBuiltIn: true },
+  { id: "role-volunteer", name: MemberType.VOLUNTEER, label: "Volunteer", group: "SHEPHERD", enabled: true, isBuiltIn: true },
+  { id: "role-member", name: MemberType.MEMBER, label: "Member", group: "MEMBER", enabled: true, isBuiltIn: true },
+  { id: "role-fnf", name: MemberType.FNF, label: "FNF", group: "MEMBER", enabled: true, isBuiltIn: true },
+  { id: "role-not-member", name: MemberType.NOT_MEMBER, label: "Not Member", group: "MEMBER", enabled: true, isBuiltIn: true },
+];
+
+export const getEffectiveRoleCategories = (settings?: AppSettings): RoleCategoryConfig[] => {
+  if (settings?.roleCategories && settings.roleCategories.length > 0) {
+    return settings.roleCategories;
+  }
+  return DEFAULT_ROLE_CATEGORIES;
+};
+
 export const STAFF_MEMBER_TYPES: MemberType[] = [
   MemberType.TEACHER,
   MemberType.PASTOR,
@@ -60,9 +79,22 @@ export const MINISTERIAL_TYPE_TITLES: Record<string, string> = {
   BISHOP: "Bishop",
 };
 
-export const isMinisterialType = (type?: MemberType | string): boolean => {
+export const isMinisterialType = (type?: MemberType | string, settings?: AppSettings): boolean => {
   if (!type) return false;
-  return type === MemberType.PASTOR || type === MemberType.REV || type === MemberType.BISHOP || type === "Pastor" || type === "Rev." || type === "Bishop";
+  if (
+    type === MemberType.PASTOR ||
+    type === MemberType.REV ||
+    type === MemberType.BISHOP ||
+    type === "Pastor" ||
+    type === "Rev." ||
+    type === "Bishop"
+  ) {
+    return true;
+  }
+  const cat = getEffectiveRoleCategories(settings).find(
+    (c) => c.name.toLowerCase() === String(type).toLowerCase() && c.enabled !== false && !!c.titlePrefix
+  );
+  return Boolean(cat);
 };
 
 export const stripMinisterialTitle = (name: string): string => {
@@ -71,6 +103,7 @@ export const stripMinisterialTitle = (name: string): string => {
 
 export const formatMemberDisplayName = (
   member: { name?: string; type?: MemberType | string; role?: string } | null | undefined,
+  settings?: AppSettings,
 ): string => {
   if (!member || !member.name) return "";
   const rawName = member.name.trim();
@@ -81,8 +114,17 @@ export const formatMemberDisplayName = (
     else if (typeNorm === "rev" || typeNorm === "rev.") title = "Rev.";
     else if (typeNorm === "bishop") title = "Bishop";
   }
+  if (!title && settings?.roleCategories) {
+    const custom = settings.roleCategories.find(
+      (c) => c.enabled !== false && c.name.trim().toLowerCase() === typeNorm && c.titlePrefix
+    );
+    if (custom?.titlePrefix) title = custom.titlePrefix.trim();
+  }
   if (!title) return rawName;
   const cleanBase = stripMinisterialTitle(rawName);
+  if (cleanBase.toLowerCase().startsWith(`${title.toLowerCase()} `)) {
+    return cleanBase;
+  }
   return `${title} ${cleanBase}`;
 };
 

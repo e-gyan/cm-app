@@ -16,7 +16,6 @@ import {
   Wand2,
   Smartphone,
   Eye,
-  Sparkles,
   Sun,
   Layers,
 } from "lucide-react";
@@ -1124,7 +1123,7 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
                           </span>
                         ) : cutoutImage ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100/90 px-2 py-0.5 rounded-full border border-amber-200">
-                            <Sparkles size={10} className="text-amber-600" />
+                            <Wand2 size={10} className="text-amber-600" />
                             Smart Cutout Active
                           </span>
                         ) : null}

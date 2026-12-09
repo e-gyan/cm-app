@@ -113,8 +113,23 @@ export const extractBirthMonthDay = (
   const clean = birthDateString.trim().split("T")[0];
   if (!clean) return null;
 
+  if (clean.startsWith("--")) {
+    const parts = clean.slice(2).split("-");
+    if (parts.length < 2) return null;
+    const month = parseInt(parts[0], 10);
+    const day = parseInt(parts[1], 10);
+    if (isNaN(month) || isNaN(day) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return { month, day, year: undefined };
+  }
+
   if (clean.includes("-")) {
     const parts = clean.split("-");
+    if (parts.length === 2) {
+      const month = parseInt(parts[0], 10);
+      const day = parseInt(parts[1], 10);
+      if (isNaN(month) || isNaN(day) || month < 1 || month > 12 || day < 1 || day > 31) return null;
+      return { month, day, year: undefined };
+    }
     if (parts.length < 3) return null;
     const year = parseInt(parts[0], 10);
     const month = parseInt(parts[1], 10);

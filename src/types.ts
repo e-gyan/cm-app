@@ -193,6 +193,16 @@ export interface SundayPrefillConfig {
   minAppearances?: number;
 }
 
+export interface RoleCategoryConfig {
+  id: string;
+  name: string;
+  label: string;
+  group: "SHEPHERD" | "MEMBER";
+  titlePrefix?: string;
+  enabled: boolean;
+  isBuiltIn?: boolean;
+}
+
 export interface AppSettings {
   organization?: AppOrganization;
   churches?: any;
@@ -204,6 +214,7 @@ export interface AppSettings {
   attendanceDays?: string[];
   showSundayAttendanceCountOnChildRecord?: boolean;
   sundayPrefillConfig?: SundayPrefillConfig;
+  roleCategories?: RoleCategoryConfig[];
   notificationConfig?: NotificationAlertConfig;
 }
 

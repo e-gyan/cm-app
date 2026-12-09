@@ -9,7 +9,7 @@ import {
   LayoutGrid,
   CheckCircle2,
   Loader2,
-  Sparkles,
+  Layers,
 } from "lucide-react";
 import { SUITE_APPS, SuiteAppDefinition } from "../config/suiteApps";
 
@@ -172,7 +172,7 @@ export const SuiteLauncherView: React.FC<SuiteLauncherViewProps> = ({
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-3">
       <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-violet-900 text-white p-6 md:p-8 rounded-3xl shadow-lg">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-indigo-100 text-xs font-bold mb-2">
-          <Sparkles size={13} /> Unified Ministry Workspace
+          <Layers size={13} /> Unified Ministry Workspace
         </div>
         <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
           Ministry App Launcher

@@ -1555,11 +1555,22 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
       activeChurch !== "All" &&
       activeChurch !== "CM" &&
       (currentUser.type === MemberType.TEACHER ||
+        currentUser.type === MemberType.PASTOR ||
+        currentUser.type === MemberType.REV ||
+        currentUser.type === MemberType.BISHOP ||
         currentUser.role === "TEACHER" ||
         currentUser.role === "BRANCH_COORDINATOR" ||
         currentUser.type === MemberType.HELPER);
 
     if (isTeacher) {
+      const allowedIds = new Set<string>();
+      // Include all children, First Timers, and FNFs explicitly assigned to this shepherd
+      data.members.forEach((m) => {
+        if (m.assignedTeacherId === currentUser.id) {
+          allowedIds.add(m.id);
+        }
+      });
+      // Also include auto-divided regular members for this shepherd
       const churchDiv =
         divisions[activeChurch] ||
         divisions[currentUser.assignedChurch || ""];
@@ -1568,9 +1579,11 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
           (a) => a.teacher.id === currentUser.id,
         );
         if (assignment && assignment.members.length > 0) {
-          const assignedIds = new Set(assignment.members.map((m) => m.id));
-          list = list.filter((m) => assignedIds.has(m.id));
+          assignment.members.forEach((m) => allowedIds.add(m.id));
         }
+      }
+      if (allowedIds.size > 0) {
+        list = list.filter((m) => allowedIds.has(m.id));
       }
     }
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { AppData, Member, AppSettings } from "../types";
+import { AppData, Member, AppSettings, RoleCategoryConfig } from "../types";
 import { updateSettings, renameBranchCascade, renameZoneCascade, regroupFnfAndFirstTimers } from "../services/storageService";
+import { getEffectiveRoleCategories } from "../lib/teacherDivision";
 import { hasRoleSubfeature } from "../lib/permissions";
 import { doc, getDoc } from "firebase/firestore";
 import { db, loginWithGoogle } from "../services/firebase";
@@ -50,7 +51,6 @@ import {
   Calendar,
   Sliders,
   UserCheck,
-  Sparkles,
   Info,
   Bell,
   Smartphone,
@@ -178,6 +178,12 @@ const Settings: React.FC<SettingsProps> = ({
   const [editingZoneName, setEditingZoneName] = useState<string>("");
   const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
   const [editingBranchName, setEditingBranchName] = useState<string>("");
+  const [newRoleLabel, setNewRoleLabel] = useState<string>("");
+  const [newRoleGroup, setNewRoleGroup] = useState<"SHEPHERD" | "MEMBER">("SHEPHERD");
+  const [newRolePrefix, setNewRolePrefix] = useState<string>("");
+  const [editingRoleCatId, setEditingRoleCatId] = useState<string | null>(null);
+  const [editingRoleCatLabel, setEditingRoleCatLabel] = useState<string>("");
+  const [editingRoleCatPrefix, setEditingRoleCatPrefix] = useState<string>("");
   const [isSyncing, setIsSyncing] = useState(false);
   const [cloudLastUpdated, setCloudLastUpdated] = useState<number | null>(null);
 
@@ -580,10 +586,8 @@ const Settings: React.FC<SettingsProps> = ({
         <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <span className="text-xs font-black uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200/50 inline-block mb-1.5">
-                Policy 1
-              </span>
-              <h4 className="font-bold text-base text-slate-800">
+              <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
+                <Users size={18} className="text-indigo-600" />
                 First Timers and FNFs
               </h4>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
@@ -661,7 +665,7 @@ const Settings: React.FC<SettingsProps> = ({
           {!isCombined && (
             <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
               <div className="flex items-start gap-2">
-                <Sparkles size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                <Info size={16} className="text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-amber-950">Auto-Regrouping Active</div>
                   <div className="text-amber-800 mt-0.5">
@@ -687,12 +691,220 @@ const Settings: React.FC<SettingsProps> = ({
           </div>
         </div>
 
-        {/* 2. Days to include as part of attendance for the year */}
+        {/* Role Categories Manager */}
+        {(() => {
+          const roleCategories = getEffectiveRoleCategories(localSettings);
+          const saveRoleCategories = (next: RoleCategoryConfig[]) => {
+            applyComponentSetting({ roleCategories: next });
+          };
+          const handleAddRoleCat = () => {
+            const label = newRoleLabel.trim();
+            if (!label) return;
+            if (roleCategories.some((c) => c.label.toLowerCase() === label.toLowerCase() || c.name.toLowerCase() === label.toLowerCase())) {
+              setStatusMsg({ type: "error", text: `Role category "${label}" already exists.` });
+              setTimeout(() => setStatusMsg(null), 3000);
+              return;
+            }
+            const nextCat: RoleCategoryConfig = {
+              id: `role-${Date.now()}`,
+              name: label,
+              label,
+              group: newRoleGroup,
+              titlePrefix: newRolePrefix.trim() || undefined,
+              enabled: true,
+              isBuiltIn: false,
+            };
+            saveRoleCategories([...roleCategories, nextCat]);
+            setNewRoleLabel("");
+            setNewRolePrefix("");
+          };
+          const handleToggleRoleCat = (id: string) => {
+            saveRoleCategories(
+              roleCategories.map((c) => (c.id === id ? { ...c, enabled: c.enabled === false ? true : false } : c))
+            );
+          };
+          const handleDeleteRoleCat = (cat: RoleCategoryConfig) => {
+            if (!window.confirm(`Delete role category "${cat.label}"?`)) return;
+            saveRoleCategories(roleCategories.filter((c) => c.id !== cat.id));
+          };
+          const handleSaveRoleCatEdit = (id: string) => {
+            const label = editingRoleCatLabel.trim();
+            if (!label) {
+              setEditingRoleCatId(null);
+              return;
+            }
+            saveRoleCategories(
+              roleCategories.map((c) =>
+                c.id === id
+                  ? {
+                      ...c,
+                      label,
+                      name: c.isBuiltIn ? c.name : label,
+                      titlePrefix: editingRoleCatPrefix.trim() || undefined,
+                    }
+                  : c
+              )
+            );
+            setEditingRoleCatId(null);
+          };
+
+          return (
+            <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
+              <div>
+                <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
+                  <Tag size={18} className="text-purple-600" />
+                  Role Categories
+                </h4>
+                <p className="text-xs text-slate-500 font-medium mt-0.5">
+                  Add, edit, enable, disable, or delete shepherd and member role categories and report title prefixes.
+                </p>
+              </div>
+
+              {/* Add New Role Category */}
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <input
+                  type="text"
+                  value={newRoleLabel}
+                  onChange={(e) => setNewRoleLabel(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleAddRoleCat()}
+                  placeholder="Role name (e.g. Deacon, Elder)"
+                  className="sm:col-span-4 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <select
+                  value={newRoleGroup}
+                  onChange={(e) => setNewRoleGroup(e.target.value as "SHEPHERD" | "MEMBER")}
+                  className="sm:col-span-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="SHEPHERD">Shepherd Tab</option>
+                  <option value="MEMBER">Children / Member Tab</option>
+                </select>
+                <input
+                  type="text"
+                  value={newRolePrefix}
+                  onChange={(e) => setNewRolePrefix(e.target.value)}
+                  placeholder="Name prefix (optional)"
+                  className="sm:col-span-3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddRoleCat}
+                  disabled={!newRoleLabel.trim()}
+                  className="sm:col-span-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1"
+                >
+                  <Plus size={14} /> Add
+                </button>
+              </div>
+
+              {/* Existing Role Categories List */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {roleCategories.map((cat) => {
+                  const isEditing = editingRoleCatId === cat.id;
+                  const isEnabled = cat.enabled !== false;
+                  return (
+                    <div
+                      key={cat.id}
+                      className={`p-3 rounded-xl border bg-white flex items-center justify-between gap-2 transition-all ${
+                        isEnabled ? "border-slate-200" : "border-slate-200/60 opacity-60 bg-slate-50"
+                      }`}
+                    >
+                      {isEditing ? (
+                        <div className="flex-1 flex flex-col gap-1.5">
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={editingRoleCatLabel}
+                              onChange={(e) => setEditingRoleCatLabel(e.target.value)}
+                              className="flex-1 px-2.5 py-1 text-xs font-bold border border-indigo-400 rounded-lg focus:outline-none"
+                              placeholder="Label"
+                              autoFocus
+                            />
+                            <input
+                              type="text"
+                              value={editingRoleCatPrefix}
+                              onChange={(e) => setEditingRoleCatPrefix(e.target.value)}
+                              className="w-24 px-2 py-1 text-xs font-medium border border-slate-300 rounded-lg focus:outline-none"
+                              placeholder="Prefix"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveRoleCatEdit(cat.id)}
+                              className="px-2.5 py-1 bg-emerald-600 text-white text-[11px] font-bold rounded-lg flex items-center gap-1"
+                            >
+                              <Check size={12} /> Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingRoleCatId(null)}
+                              className="px-2.5 py-1 bg-slate-100 text-slate-600 text-[11px] font-bold rounded-lg"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-xs text-slate-800">{cat.label}</span>
+                              <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded ${cat.group === "SHEPHERD" ? "bg-purple-50 text-purple-700" : "bg-indigo-50 text-indigo-700"}`}>
+                                {cat.group === "SHEPHERD" ? "Shepherd" : "Member"}
+                              </span>
+                              {cat.titlePrefix && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                                  Prefix: {cat.titlePrefix}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleRoleCat(cat.id)}
+                              className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                                isEnabled
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                  : "bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200"
+                              }`}
+                              title={isEnabled ? "Disable category" : "Enable category"}
+                            >
+                              {isEnabled ? "Active" : "Disabled"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRoleCatId(cat.id);
+                                setEditingRoleCatLabel(cat.label);
+                                setEditingRoleCatPrefix(cat.titlePrefix || "");
+                              }}
+                              className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                              title="Edit category"
+                            >
+                              <Edit2 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRoleCat(cat)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Delete category"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Attendance Days */}
         <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
           <div>
-            <span className="text-xs font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200/50 inline-block mb-1.5">
-              Policy 2
-            </span>
             <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
               <CalendarCheck size={18} className="text-emerald-600" />
               Attendance Days
@@ -792,12 +1004,9 @@ const Settings: React.FC<SettingsProps> = ({
           </div>
         </div>
 
-        {/* 3. Child Record and Sunday Attendance Count */}
+        {/* Child Record and Sunday Attendance Count */}
         <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
           <div>
-            <span className="text-xs font-black uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-md border border-blue-200/50 inline-block mb-1.5">
-              Policy 3
-            </span>
             <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
               <Calendar size={18} className="text-blue-600" />
               Child Record Badge
@@ -830,7 +1039,7 @@ const Settings: React.FC<SettingsProps> = ({
 
           {/* New Child Attendance Grace Period Info */}
           <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200/70 text-blue-900 flex items-start gap-3">
-            <Sparkles className="text-blue-600 shrink-0 mt-0.5" size={18} />
+            <ShieldCheck className="text-blue-600 shrink-0 mt-0.5" size={18} />
             <div className="space-y-1">
               <span className="font-bold text-xs uppercase tracking-wider text-blue-800 block">
                 First-Record Attendance Protection
@@ -876,9 +1085,6 @@ const Settings: React.FC<SettingsProps> = ({
             <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div>
-                  <span className="text-xs font-black uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200/50 inline-block mb-1.5">
-                    Policy 4
-                  </span>
                   <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
                     <CalendarCheck size={18} className="text-indigo-600" />
                     Sunday Attendance Prefill
@@ -986,7 +1192,7 @@ const Settings: React.FC<SettingsProps> = ({
 
                 {/* Live Rule Summary */}
                 <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/70 text-indigo-900 flex items-center gap-2.5">
-                  <Sparkles size={16} className="text-indigo-600 shrink-0" />
+                  <Info size={16} className="text-indigo-600 shrink-0" />
                   <p className="text-xs font-medium leading-relaxed">
                     Unmarked Sundays will prefill attendees with at least{" "}
                     <strong className="font-extrabold">{minApp}</strong>{" "}
@@ -1058,9 +1264,6 @@ const Settings: React.FC<SettingsProps> = ({
             <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <span className="text-xs font-black uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-1 rounded-md border border-purple-200/50 inline-block mb-1.5">
-                    Policy 4
-                  </span>
                   <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
                     <Bell size={18} className="text-purple-600" />
                     Notification Alerts
@@ -2881,14 +3084,17 @@ const Settings: React.FC<SettingsProps> = ({
         </div>
       </div>
 
-      {/* Global Save Button (if not in cloud tab) */}
-      {activeTab !=="GENERAL"&& (
-        <div className="fixed bottom-24 right-4 md:bottom-8 md:right-8">
+      {/* Global Save Button (cleanly positioned for mobile and desktop) */}
+      {activeTab !== "GENERAL" && activeTab !== "ALLOCATIONS" && (
+        <div className="sticky bottom-3 md:fixed md:bottom-8 md:right-8 z-30 flex justify-end pt-3 md:pt-0 pointer-events-none">
           <button
+            type="button"
             onClick={saveConfig}
-            className="bg-green-600 text-white px-6 py-4 rounded-full shadow-xl shadow-green-200 font-bold text-lg hover:bg-green-700 hover:scale-105 transition-all active:scale-95 flex items-center gap-2"
+            disabled={isSavingPerms}
+            className="pointer-events-auto bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 md:px-5 md:py-3 rounded-2xl md:rounded-full shadow-lg shadow-emerald-200/80 font-bold text-xs md:text-sm transition-all active:scale-95 flex items-center gap-2 disabled:opacity-60"
           >
-            <Save size={20} /> Save Changes
+            <Save size={16} />
+            <span>{isSavingPerms ? "Saving..." : "Save Changes"}</span>
           </button>
         </div>
       )}

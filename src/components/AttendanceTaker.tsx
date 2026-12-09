@@ -36,7 +36,7 @@ import {
   ClipboardPaste,
   Phone,
   MapPin,
-  Sparkles,
+  ClipboardCheck,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -1854,7 +1854,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         {prefillNotice && isSundayDate && (
           <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 animate-in fade-in">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles size={14} className="text-indigo-600 shrink-0" />
+              <ClipboardCheck size={14} className="text-indigo-600 shrink-0" />
               <span className="font-semibold truncate">
                 Prefilled <strong className="font-extrabold">{prefillNotice.count}</strong> from the past {prefillNotice.periodLabel}. Review and save.
               </span>
@@ -2660,7 +2660,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                     {smartPasteRawText.trim().length > 0 && (
                       <div className="mt-2 p-2.5 bg-purple-50/70 border border-purple-100 rounded-xl flex flex-wrap items-center gap-1.5 text-[11px]">
                         <span className="font-extrabold text-purple-800 flex items-center gap-1 mr-1">
-                          <Sparkles size={12} className="text-purple-600" />
+                          <ClipboardCheck size={12} className="text-purple-600" />
                           {smartPasteLivePreview.totalNames} {smartPasteLivePreview.totalNames === 1 ? "Name" : "Names"} Detected
                         </span>
                         {smartPasteLivePreview.churches.map((ch) => (
@@ -2953,7 +2953,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                             {item.status === "FIRST_TIMER" && (
                               <div className="space-y-2 pt-1">
                                 <div className="text-[11px] font-bold text-indigo-700 flex items-center gap-1.5">
-                                  <Sparkles size={13} className="text-indigo-600 shrink-0" />
+                                  <Check size={13} className="text-indigo-600 shrink-0" />
                                   <span>
                                     New {roleBadgeLabel} in {item.detectedChurch} Church — verify details:
                                   </span>

@@ -46,7 +46,7 @@ import {
   DollarSign,
   Flame,
   GraduationCap,
-  Sparkles,
+  Sliders,
 } from "lucide-react";
 import { getSundaysInYear } from "../constants";
 import {
@@ -569,7 +569,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
   const visibleTabs = useMemo(() => {
     const all: { id: "WHATSAPP" | "DYNAMIC" | "PROMOTIONS" | "KPI" | "DIVISION" | "DATA" | "EXECUTIVE" | "ANNUAL"; icon: any; label: string }[] = [
       { id: "WHATSAPP", icon: MessageCircle, label: "Report" },
-      { id: "DYNAMIC", icon: Sparkles, label: "Dynamic Builder" },
+      { id: "DYNAMIC", icon: Sliders, label: "Dynamic Builder" },
       { id: "PROMOTIONS", icon: GraduationCap, label: "Due Soon" },
       { id: "KPI", icon: Target, label: "KPIs" },
       { id: "DIVISION", icon: Users, label: "Shepherd Division" },
@@ -1409,7 +1409,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
         if (cTeachers.length > 0) {
           report += `*SHEPHERDS (${cTeachers.length})*\n`;
-          cTeachers.forEach((m, i) => (report += `${i + 1}. ${m.name}\n`));
+          cTeachers.forEach((m, i) => (report += `${i + 1}. ${formatMemberDisplayName(m, data.settings)}\n`));
           report += `\n`;
         }
       });
@@ -1485,7 +1485,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
       if (teachers.length > 0) {
         report += `*SHEPHERDS (${teachers.length})*\n`;
-        teachers.forEach((m, i) => (report += `${i + 1}. ${m.name}\n`));
+        teachers.forEach((m, i) => (report += `${i + 1}. ${formatMemberDisplayName(m, data.settings)}\n`));
         report += `\n`;
       }
 
@@ -3359,7 +3359,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
               <h3 className="text-lg md:text-xl font-extrabold flex items-center gap-2">
-                <Sparkles size={19} className="text-amber-300" />
+                <Sliders size={19} className="text-amber-300" />
                 Dynamic Report Builder
               </h3>
               <p className="text-indigo-200 text-xs mt-0.5">
@@ -4372,7 +4372,7 @@ function AnnualViewTab({ selectedDate, data, activeChurch, CHURCH_NAMES }: any) 
 
               if (teachers.length > 0) {
                 report += `*SHEPHERDS (${teachers.length})*\n`;
-                teachers.forEach((m: any, i: number) => (report += `${i + 1}. ${m.name}\n`));
+                teachers.forEach((m: any, i: number) => (report += `${i + 1}. ${formatMemberDisplayName(m, data.settings)}\n`));
                 report += `\n`;
               }
 

@@ -16,16 +16,73 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.12.4";
-export const APP_RELEASE_NAME = "Unified All Active Shepherds View";
-export const APP_BUILD_DATE = "2026-12-08";
+export const APP_VERSION = "1.13.5";
+export const APP_RELEASE_NAME = "Responsive Shepherd DOB Text Visibility";
+export const APP_BUILD_DATE = "2026-12-09";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.13.5",
+    date: "2026-12-09",
+    title: "Responsive Shepherd DOB Text Visibility",
+    badge: "Current Release",
+    changes: [
+      "Refined Shepherd Date of Birth DD and Month selector proportions and contrast so selected values remain fully legible across mobile, tablet, and desktop screens.",
+    ],
+  },
+  {
+    version: "1.13.4",
+    date: "2026-12-09",
+    title: "Shepherd DOB Grid Fix and Children-Only Household Linking",
+    badge: "Previous Release",
+    changes: [
+      "Fixed Shepherd Date of Birth layout so both DD and Month dropdowns render side by side without clipping, and hid the Household / Link Siblings section on the Shepherds tab.",
+    ],
+  },
+  {
+    version: "1.13.3",
+    date: "2026-12-09",
+    title: "Unified Shepherd DOB Field Layout",
+    badge: "Previous Release",
+    changes: [
+      "Refined the Shepherd DOB field in People Hub to keep the concise DOB label with a unified calendar-icon Day (DD) and Month selector bar.",
+    ],
+  },
+  {
+    version: "1.13.2",
+    date: "2026-12-09",
+    title: "Yearless Day and Month Birthday Input for Shepherds",
+    badge: "Previous Release",
+    changes: [
+      "Enabled Day (DD) and Month birthday selectors without requiring a birth year when adding or editing shepherds in People Hub, with full Birthday Week detection and formatting support.",
+    ],
+  },
+  {
+    version: "1.13.1",
+    date: "2026-12-09",
+    title: "Multi-Link Household Picker and Focus-Triggered GPS Capture",
+    badge: "Previous Release",
+    changes: [
+      "Upgraded the Household field when adding or editing a child in People Hub into a two-part picker: select a child category (Member, FNF, First Timer, Not Member, or All) and pick multiple children from that category to link into the same household.",
+      "Added focus-triggered browser Geolocation capture to the GPS Coordinates field so engaging the field requests location permission and automatically fills exact coordinates when granted.",
+    ],
+  },
+  {
+    version: "1.13.0",
+    date: "2026-12-09",
+    title: "Role Categories Manager, Absent/Vacation History, Outreach FNF Visibility, and UI Polish",
+    badge: "Previous Release",
+    changes: [
+      "Enhanced Attendance History in People Hub to show exact Absent dates, status filter pills (All, Present, Absent, Vacation), and the child's stored Vacation Period from the database.",
+      "Added a Role Categories manager in Settings to add, edit, enable, disable, or delete shepherd and member categories with optional report title prefixes, removed policy numbering from Components and Attendance, and repositioned the Save Changes button cleanly for mobile screens.",
+      "Ensured Pastor, Rev., and Bishop titles always appear with full names across all Reports, enabled assigned First Timers and FNFs to appear in their shepherd's Outreach view, removed all star and sparkles icons across the app, and refined Shepherd Allocation card actions and mobile Link Family buttons.",
+    ],
+  },
   {
     version: "1.12.4",
     date: "2026-12-08",
     title: "Unified All Active Shepherds View",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Updated People Hub Shepherds tab so All Active displays all active shepherds together across Shepherd, Pastor, Rev., Bishop, Helper, and Volunteer categories.",
     ],

@@ -36,7 +36,6 @@ import {
   X,
   User,
   Cake,
-  Sparkles,
   GraduationCap,
   AlertTriangle,
   CheckCircle2,
@@ -1464,7 +1463,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
             <div className="max-w-xl space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="px-3 py-1 bg-white/15 backdrop-blur-md rounded-full text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1.5">
-                  <Sparkles size={12} className="text-amber-300" />
+                  <TrendingUp size={12} className="text-amber-300" />
                   <span>{predictionModel.periodLabel} Forecast</span>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[10px] font-bold">

@@ -13,7 +13,7 @@ import {
   isVisitorMember,
   isFnfCombined,
 } from "../types";
-import { isSundayAttendance, isCellAttendance, isWednesday, isBirthdayThisWeek } from "../lib/dateUtils";
+import { isSundayAttendance, isCellAttendance, isWednesday, isBirthdayThisWeek, extractBirthMonthDay } from "../lib/dateUtils";
 import {
   User,
   Users,
@@ -71,6 +71,7 @@ import {
   stripMinisterialTitle,
   isMinisterialType,
   STAFF_MEMBER_TYPES,
+  getEffectiveRoleCategories,
 } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
 import { PhotoStudioModal } from "./PhotoStudioModal";
@@ -237,9 +238,11 @@ const MembersList: React.FC<MembersListProps> = ({
   // HISTORY MODAL STATE
   const [historyMemberId, setHistoryMemberId] = useState<string | null>(null);
   const [selectedHistoryMonth, setSelectedHistoryMonth] = useState<string | null>(null);
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<"ALL" | "PRESENT" | "ABSENT" | "VACATION">("ALL");
 
   React.useEffect(() => {
     setSelectedHistoryMonth(null);
+    setHistoryStatusFilter("ALL");
   }, [historyMemberId]);
 
   // BULK ROLE & STATUS STATE
@@ -291,6 +294,45 @@ const MembersList: React.FC<MembersListProps> = ({
     photoUrl: "",
   });
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [householdLinkCategory, setHouseholdLinkCategory] = useState<string>(MemberType.MEMBER);
+  const [linkedHouseholdIds, setLinkedHouseholdIds] = useState<string[]>([]);
+  const [gpsStatus, setGpsStatus] = useState<"idle" | "locating" | "success" | "error">("idle");
+  const [gpsMessage, setGpsMessage] = useState<string>("");
+  const gpsPromptedRef = React.useRef<boolean>(false);
+
+  const requestExactGpsLocation = (force: boolean = false) => {
+    if (!force && (gpsPromptedRef.current || (formData.gpsCoordinates && formData.gpsCoordinates.trim().length > 0))) {
+      return;
+    }
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatus("error");
+      setGpsMessage("Location services are not supported on this device.");
+      return;
+    }
+    gpsPromptedRef.current = true;
+    setGpsStatus("locating");
+    setGpsMessage("Requesting location permission...");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude.toFixed(6);
+        const lng = position.coords.longitude.toFixed(6);
+        setFormData((prev) => ({ ...prev, gpsCoordinates: `${lat}, ${lng}` }));
+        setGpsStatus("success");
+        setGpsMessage("Exact location captured automatically.");
+      },
+      (err) => {
+        setGpsStatus("error");
+        if (err.code === 1) {
+          setGpsMessage("Location permission denied. You can enter coordinates manually.");
+        } else if (err.code === 2) {
+          setGpsMessage("Location unavailable. Check device GPS and try again.");
+        } else {
+          setGpsMessage("Location request timed out. Tap Locate to retry.");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
+  };
   const [vacationMember, setVacationMember] = useState<Member | null>(null);
   const [vacationStart, setVacationStart] = useState("");
   const [vacationEnd, setVacationEnd] = useState("");
@@ -353,7 +395,26 @@ const MembersList: React.FC<MembersListProps> = ({
       gender: member.gender || undefined,
       photoUrl: member.photoUrl || "",
       assignedTeacherId: member.assignedTeacherId || "",
+      householdName: member.householdName || "",
+      householdId: member.householdId || "",
     });
+    const existingLinked =
+      member.householdId && !member.householdId.startsWith("SOLO")
+        ? data.members
+            .filter(
+              (m) =>
+                m.id !== member.id &&
+                m.householdId === member.householdId &&
+                m.status !== MemberStatus.ARCHIVED &&
+                m.status !== MemberStatus.TRANSFERRED,
+            )
+            .map((m) => m.id)
+        : [];
+    setLinkedHouseholdIds(existingLinked);
+    setHouseholdLinkCategory(MemberType.MEMBER);
+    setGpsStatus("idle");
+    setGpsMessage("");
+    gpsPromptedRef.current = false;
     setIsEditModalOpen(true);
   };
 
@@ -377,7 +438,14 @@ const MembersList: React.FC<MembersListProps> = ({
       gender: undefined,
       photoUrl: "",
       assignedTeacherId: "",
+      householdName: "",
+      householdId: "",
     });
+    setLinkedHouseholdIds([]);
+    setHouseholdLinkCategory(MemberType.MEMBER);
+    setGpsStatus("idle");
+    setGpsMessage("");
+    gpsPromptedRef.current = false;
     setIsCreateModalOpen(true);
   };
 
@@ -522,11 +590,26 @@ const MembersList: React.FC<MembersListProps> = ({
           ? (formData as any).assignedTeacherId || undefined
           : original.assignedTeacherId;
 
+        let sharedHouseholdId = original.householdId;
+        const cleanHouseholdName = formData.householdName?.trim() || undefined;
+        if (linkedHouseholdIds.length > 0) {
+          if (!sharedHouseholdId || sharedHouseholdId.startsWith("SOLO")) {
+            const linkedExistingId = linkedHouseholdIds
+              .map((lid) => data.members.find((mm) => mm.id === lid)?.householdId)
+              .find((hid) => hid && !hid.startsWith("SOLO"));
+            sharedHouseholdId = linkedExistingId || `FAM-${Date.now()}`;
+          }
+        } else if (original.householdId && !original.householdId.startsWith("SOLO")) {
+          sharedHouseholdId = undefined;
+        }
+
         let updatedMember = {
           ...original,
           ...formData,
           name: cleanName,
           assignedTeacherId: assignedShepherd,
+          householdId: sharedHouseholdId,
+          householdName: cleanHouseholdName,
         } as Member;
 
         setHookedTeacherId(updatedMember, assignedShepherd);
@@ -553,10 +636,36 @@ const MembersList: React.FC<MembersListProps> = ({
           updatedMember.lastActivationDate = new Date().toISOString();
         }
 
+        const linkedIdsToSync = [...linkedHouseholdIds];
+        const prevHouseholdId = original.householdId;
         setIsEditModalOpen(false);
         setEditingId(null);
         try {
           await updateMember(editingId, updatedMember);
+          // Sync shared householdId to all linked siblings
+          if (sharedHouseholdId && linkedIdsToSync.length > 0) {
+            for (const lid of linkedIdsToSync) {
+              const sib = data.members.find((mm) => mm.id === lid);
+              if (sib) {
+                await updateMember(lid, {
+                  householdId: sharedHouseholdId,
+                  householdName: cleanHouseholdName || sib.householdName,
+                });
+              }
+            }
+          }
+          // Unlink any sibling explicitly removed from this household
+          if (prevHouseholdId && !prevHouseholdId.startsWith("SOLO")) {
+            const removedSiblings = data.members.filter(
+              (mm) =>
+                mm.id !== editingId &&
+                mm.householdId === prevHouseholdId &&
+                !linkedIdsToSync.includes(mm.id),
+            );
+            for (const rem of removedSiblings) {
+              await updateMember(rem.id, { householdId: undefined });
+            }
+          }
           await onUpdate();
           const bdayNow = isBirthdayThisWeek(updatedMember.birthDate);
           const promoNow = getPromotionStatus(updatedMember.assignedChurch as Church, updatedMember.birthDate);
@@ -579,6 +688,15 @@ const MembersList: React.FC<MembersListProps> = ({
       // CREATE NEW
       const mId = crypto.randomUUID();
       const assignedShepherd = (formData as any).assignedTeacherId || undefined;
+      const cleanHouseholdName = formData.householdName?.trim() || undefined;
+      let sharedHouseholdId: string | undefined = undefined;
+      if (linkedHouseholdIds.length > 0) {
+        const linkedExistingId = linkedHouseholdIds
+          .map((lid) => data.members.find((mm) => mm.id === lid)?.householdId)
+          .find((hid) => hid && !hid.startsWith("SOLO"));
+        sharedHouseholdId = linkedExistingId || `FAM-${Date.now()}`;
+      }
+
       const newMember: Member = {
         id: mId,
         type: formData.type || MemberType.MEMBER,
@@ -592,16 +710,30 @@ const MembersList: React.FC<MembersListProps> = ({
         ...formData,
         name: cleanName,
         assignedTeacherId: assignedShepherd,
+        householdId: sharedHouseholdId,
+        householdName: cleanHouseholdName,
       } as Member;
 
       if (assignedShepherd) {
         setHookedTeacherId(newMember, assignedShepherd);
       }
 
+      const linkedIdsToSync = [...linkedHouseholdIds];
       setIsCreateModalOpen(false);
       setEditingId(null);
       try {
         await addMember(newMember);
+        if (sharedHouseholdId && linkedIdsToSync.length > 0) {
+          for (const lid of linkedIdsToSync) {
+            const sib = data.members.find((mm) => mm.id === lid);
+            if (sib) {
+              await updateMember(lid, {
+                householdId: sharedHouseholdId,
+                householdName: cleanHouseholdName || sib.householdName,
+              });
+            }
+          }
+        }
         await onUpdate();
         const bdayNow = isBirthdayThisWeek(newMember.birthDate);
         setToastMessage({
@@ -934,7 +1066,13 @@ const MembersList: React.FC<MembersListProps> = ({
 
   const formatBirthDate = (dateStr: string) => {
     if (!dateStr) return "--";
+    const md = extractBirthMonthDay(dateStr);
+    if (md) {
+      const d = new Date(2000, md.month - 1, md.day);
+      return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+    }
     const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return "--";
     return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
   };
 
@@ -2287,22 +2425,25 @@ const MembersList: React.FC<MembersListProps> = ({
   };
 
   const getCreationRoleOptions = () => {
+    const configured = getEffectiveRoleCategories(data.settings).filter(
+      (c) => c.enabled !== false,
+    );
     if (hubTab === "TEACHERS") {
-      return STAFF_MEMBER_TYPES;
+      const shepherdCats = configured
+        .filter((c) => c.group === "SHEPHERD")
+        .map((c) => c.name as MemberType);
+      return shepherdCats.length > 0 ? shepherdCats : STAFF_MEMBER_TYPES;
     } else {
+      const memberCats = configured
+        .filter((c) => c.group === "MEMBER")
+        .map((c) => c.name as MemberType);
       if (isFnfCombined(data.settings)) {
-        return [
-          MemberType.MEMBER,
-          MemberType.FNF,
-          MemberType.NOT_MEMBER,
-        ];
+        return memberCats.filter((c) => c !== MemberType.VISITOR);
       }
-      return [
-        MemberType.MEMBER,
-        MemberType.FNF,
-        MemberType.VISITOR,
-        MemberType.NOT_MEMBER,
-      ];
+      if (!memberCats.includes(MemberType.VISITOR)) {
+        return [...memberCats, MemberType.VISITOR];
+      }
+      return memberCats;
     }
   };
 
@@ -2373,24 +2514,91 @@ const MembersList: React.FC<MembersListProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-bold text-gray-500 mb-1.5 ml-1">
               Date of Birth
             </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Calendar size={18} className="text-gray-400" />
+            {hubTab === "TEACHERS" ? (
+              (() => {
+                const parsedMd = extractBirthMonthDay(formData.birthDate);
+                const selectedDay = parsedMd ? String(parsedMd.day).padStart(2, "0") : "";
+                const selectedMonth = parsedMd ? String(parsedMd.month).padStart(2, "0") : "";
+                const months = [
+                  { val: "01", label: "Jan" },
+                  { val: "02", label: "Feb" },
+                  { val: "03", label: "Mar" },
+                  { val: "04", label: "Apr" },
+                  { val: "05", label: "May" },
+                  { val: "06", label: "Jun" },
+                  { val: "07", label: "Jul" },
+                  { val: "08", label: "Aug" },
+                  { val: "09", label: "Sep" },
+                  { val: "10", label: "Oct" },
+                  { val: "11", label: "Nov" },
+                  { val: "12", label: "Dec" },
+                ];
+                const updateShepherdDob = (nextDay: string, nextMonth: string) => {
+                  if (!nextDay && !nextMonth) {
+                    setFormData({ ...formData, birthDate: "" });
+                  } else {
+                    const dd = nextDay || "01";
+                    const mm = nextMonth || "01";
+                    setFormData({ ...formData, birthDate: `--${mm}-${dd}` });
+                  }
+                };
+                return (
+                  <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2 w-full">
+                    <div className="relative min-w-0">
+                      <select
+                        value={selectedDay}
+                        onChange={(e) => updateShepherdDob(e.target.value, selectedMonth)}
+                        className="w-full py-3 pl-2.5 pr-6 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white focus:outline-none font-semibold text-gray-900 appearance-none text-xs sm:text-sm leading-tight cursor-pointer"
+                        aria-label="DOB Day"
+                      >
+                        <option value="" className="text-gray-500">DD</option>
+                        {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0")).map((d) => (
+                          <option key={d} value={d} className="text-gray-900">
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={13} className="text-gray-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                    </div>
+                    <div className="relative min-w-0">
+                      <select
+                        value={selectedMonth}
+                        onChange={(e) => updateShepherdDob(selectedDay, e.target.value)}
+                        className="w-full py-3 pl-2.5 pr-6 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white focus:outline-none font-semibold text-gray-900 appearance-none text-xs sm:text-sm leading-tight cursor-pointer"
+                        aria-label="DOB Month"
+                      >
+                        <option value="" className="text-gray-500">Month</option>
+                        {months.map((m) => (
+                          <option key={m.val} value={m.val} className="text-gray-900">
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={13} className="text-gray-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <Calendar size={18} className="text-gray-400" />
+                </div>
+                <input
+                  type="date"
+                  className="w-full pl-10 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white focus:outline-none transition-all font-medium text-gray-800"
+                  value={formData.birthDate}
+                  onChange={(e) =>
+                    setFormData({ ...formData, birthDate: e.target.value })
+                  }
+                />
               </div>
-              <input
-                type="date"
-                className="w-full pl-10 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white focus:outline-none transition-all font-medium text-gray-800"
-                value={formData.birthDate}
-                onChange={(e) =>
-                  setFormData({ ...formData, birthDate: e.target.value })
-                }
-              />
-            </div>
+            )}
           </div>
           <div>
             <label className="block text-xs font-bold text-gray-500 mb-1.5 ml-1">
@@ -2720,50 +2928,197 @@ const MembersList: React.FC<MembersListProps> = ({
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-gray-500 mb-1.5 ml-1">
-            Household / Family Group
+        {/* Two-Part Multi-Link Household Section (Children Only) */}
+        {hubTab !== "TEACHERS" && (
+        <div className="space-y-2.5 bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3.5">
+          <label className="block text-xs font-bold text-slate-600 flex items-center gap-1.5">
+            <Home size={14} className="text-indigo-600" />
+            Household / Link Siblings
           </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <Home size={18} className="text-gray-400" />
-            </div>
-            <input
-              type="text"
-              className="w-full pl-10 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white focus:outline-none transition-all font-medium text-gray-800"
-              value={formData.householdName || ""}
-              onChange={(e) =>
-                setFormData({ ...formData, householdName: e.target.value })
-              }
-              placeholder="e.g. Gyan Family, Mensah Household..."
-            />
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1 ml-1">
-            Links siblings together across People Hub and Shepherd Allocations.
-          </p>
-        </div>
 
+          {(() => {
+            const memberCategories = getEffectiveRoleCategories(data.settings).filter(
+              (c) => c.enabled !== false && c.group === "MEMBER",
+            );
+            const categoryOptions: { value: string; label: string }[] = [
+              ...memberCategories.map((c) => ({ value: c.name, label: c.label })),
+              ...(!isFnfCombined(data.settings) &&
+              !memberCategories.some((c) => c.name === MemberType.VISITOR)
+                ? [{ value: MemberType.VISITOR, label: "First Timer" }]
+                : []),
+              { value: "ALL", label: "All Categories" },
+            ];
+
+            const candidates = data.members
+              .filter((m) => {
+                if (m.id === editingId) return false;
+                if (linkedHouseholdIds.includes(m.id)) return false;
+                if (m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED) return false;
+                if (isStaffOrTeacher(m)) return false;
+                if (!matchesScope(m, activeBranchId, data.settings?.organization)) return false;
+                if (householdLinkCategory === "ALL") return true;
+                if (householdLinkCategory === MemberType.FNF) return isFnfMember(m, data.settings);
+                if (householdLinkCategory === MemberType.VISITOR) return isVisitorMember(m, data.settings);
+                return m.type === householdLinkCategory;
+              })
+              .sort((a, b) => a.name.localeCompare(b.name));
+
+            return (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Part 1: Category Selector */}
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1 ml-0.5">
+                      1. Child Category
+                    </span>
+                    <div className="relative">
+                      <select
+                        value={householdLinkCategory}
+                        onChange={(e) => setHouseholdLinkCategory(e.target.value)}
+                        className="w-full p-2.5 pr-8 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none appearance-none"
+                      >
+                        {categoryOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                    </div>
+                  </div>
+
+                  {/* Part 2: Children Dropdown in Selected Category (Multi-Link) */}
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1 ml-0.5">
+                      2. Add Child to Household
+                    </span>
+                    <div className="relative">
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const pickedId = e.target.value;
+                          if (!pickedId) return;
+                          setLinkedHouseholdIds((prev) =>
+                            prev.includes(pickedId) ? prev : [...prev, pickedId],
+                          );
+                        }}
+                        className="w-full p-2.5 pr-8 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none appearance-none"
+                      >
+                        <option value="">
+                          {candidates.length > 0
+                            ? `Select child (${candidates.length} available)...`
+                            : "No other children in this category"}
+                        </option>
+                        {candidates.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.assignedChurch})
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Linked Children Pills (Multiple Linking) */}
+                {linkedHouseholdIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {linkedHouseholdIds.map((lid) => {
+                      const sib = data.members.find((mm) => mm.id === lid);
+                      if (!sib) return null;
+                      return (
+                        <span
+                          key={lid}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold"
+                        >
+                          <Home size={11} className="text-indigo-500" />
+                          <span>
+                            {sib.name} <span className="text-indigo-500 font-semibold">({sib.assignedChurch})</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLinkedHouseholdIds((prev) => prev.filter((id) => id !== lid))
+                            }
+                            className="p-0.5 hover:bg-indigo-200/70 rounded text-indigo-600 transition-colors"
+                            title={`Unlink ${sib.name}`}
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Optional Family Group Label */}
+                <input
+                  type="text"
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none text-xs font-medium text-slate-800"
+                  value={formData.householdName || ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, householdName: e.target.value })
+                  }
+                  placeholder="Optional household name (e.g. Gyan Family)"
+                />
+              </>
+            );
+          })()}
+        </div>
+        )}
+
+        {/* GPS Coordinates with Focus-Triggered Geolocation */}
         <div>
           <label className="block text-xs font-bold text-gray-500 mb-1.5 ml-1">
             GPS (Lat, Lng)
           </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <MapPin size={18} className="text-gray-400" />
+          <div className="relative flex items-center gap-2">
+            <div className="relative flex-1">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <MapPin size={18} className="text-gray-400" />
+              </div>
+              <input
+                type="text"
+                className="w-full pl-10 pr-3 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white focus:outline-none transition-all font-medium text-gray-800"
+                value={formData.gpsCoordinates}
+                onFocus={() => requestExactGpsLocation(false)}
+                onChange={(e) => {
+                  setFormData({ ...formData, gpsCoordinates: e.target.value });
+                  if (gpsStatus !== "idle") {
+                    setGpsStatus("idle");
+                    setGpsMessage("");
+                  }
+                }}
+                placeholder="Tap to auto-detect exact location (or type Lat, Lng)"
+              />
             </div>
-            <input
-              type="text"
-              className="w-full pl-10 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white focus:outline-none transition-all font-medium text-gray-800"
-              value={formData.gpsCoordinates}
-              onChange={(e) =>
-                setFormData({ ...formData, gpsCoordinates: e.target.value })
-              }
-              placeholder="e.g. 5.6037, -0.1870"
-            />
+            <button
+              type="button"
+              onClick={() => requestExactGpsLocation(true)}
+              disabled={gpsStatus === "locating"}
+              className="px-3 py-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold shrink-0 transition-all active:scale-95 disabled:opacity-50"
+              title="Use current GPS location"
+            >
+              {gpsStatus === "locating" ? "Locating..." : "Locate"}
+            </button>
           </div>
-          <p className="text-[10px] text-gray-400 mt-1 ml-1">
-            Copy coordinates from Google Maps for exact location.
-          </p>
+          {gpsMessage ? (
+            <p
+              className={`text-[11px] font-semibold mt-1 ml-1 ${
+                gpsStatus === "success"
+                  ? "text-emerald-600"
+                  : gpsStatus === "error"
+                    ? "text-amber-600"
+                    : "text-indigo-600"
+              }`}
+            >
+              {gpsMessage}
+            </p>
+          ) : (
+            <p className="text-[10px] text-gray-400 mt-1 ml-1">
+              Engaging this field requests location permission to capture exact coordinates automatically.
+            </p>
+          )}
         </div>
       </div>
 
@@ -3341,7 +3696,7 @@ const MembersList: React.FC<MembersListProps> = ({
                   Attendance History
                 </h3>
                 <p className="text-sm text-slate-500 font-medium">
-                  {data.members.find((m) => m.id === historyMemberId)?.name}
+                  {formatMemberDisplayName(data.members.find((m) => m.id === historyMemberId))}
                 </p>
               </div>
               <button
@@ -3417,12 +3772,60 @@ const MembersList: React.FC<MembersListProps> = ({
                   });
                 }
 
-                const displayedHistory = selectedHistoryMonth
+                const isDateInVacation = (dateStr: string): boolean => {
+                  if (!member.vacationStartDate && !member.vacationEndDate) return false;
+                  const rTime = new Date(dateStr).getTime();
+                  if (isNaN(rTime)) return false;
+                  const vStart = member.vacationStartDate ? new Date(member.vacationStartDate).getTime() : -Infinity;
+                  const vEnd = member.vacationEndDate ? new Date(member.vacationEndDate).getTime() : Infinity;
+                  return rTime >= vStart && rTime <= vEnd;
+                };
+
+                const monthFilteredHistory = selectedHistoryMonth
                   ? history.filter((r) => r.date.startsWith(selectedHistoryMonth))
                   : history;
 
+                const presentCount = monthFilteredHistory.filter((r) =>
+                  r.presentMemberIds.includes(member.id),
+                ).length;
+                const vacationCount = monthFilteredHistory.filter(
+                  (r) => !r.presentMemberIds.includes(member.id) && isDateInVacation(r.date),
+                ).length;
+                const absentCount = monthFilteredHistory.filter(
+                  (r) => !r.presentMemberIds.includes(member.id) && !isDateInVacation(r.date),
+                ).length;
+
+                const displayedHistory = monthFilteredHistory.filter((r) => {
+                  const isPresent = r.presentMemberIds.includes(member.id);
+                  const isVac = !isPresent && isDateInVacation(r.date);
+                  if (historyStatusFilter === "PRESENT") return isPresent;
+                  if (historyStatusFilter === "ABSENT") return !isPresent && !isVac;
+                  if (historyStatusFilter === "VACATION") return isVac;
+                  return true;
+                });
+
                 return (
                   <>
+                    {/* Stored Vacation Period Banner from Database */}
+                    {(member.vacationStartDate || member.vacationEndDate || member.status === MemberStatus.VACATION) && (
+                      <div className="mb-3 p-3 rounded-2xl bg-amber-50/90 border border-amber-200 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Calendar size={16} className="text-amber-600 shrink-0" />
+                          <div className="text-xs text-amber-950">
+                            <span className="font-extrabold block">Vacation Period (Database Record)</span>
+                            <span className="font-semibold text-amber-800">
+                              {member.vacationStartDate ? formatDateDDMMYYYY(member.vacationStartDate) : "Start not set"}
+                              {" — "}
+                              {member.vacationEndDate ? formatDateDDMMYYYY(member.vacationEndDate) : "Ongoing"}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                          {vacationCount} Excused
+                        </span>
+                      </div>
+                    )}
+
                     {/* Yearly First-Record & Excused Break Summary Card */}
                     <div className="mb-4 grid grid-cols-3 gap-2">
                       <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-center">
@@ -3569,12 +3972,36 @@ const MembersList: React.FC<MembersListProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between mb-3 px-1">
-                      <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                        {selectedHistoryMonth
-                          ? `Records for ${chartData.find((c) => c.monthKey === selectedHistoryMonth)?.name || selectedHistoryMonth} (${displayedHistory.length})`
-                          : `Session Records (${displayedHistory.length})`}
-                      </h4>
+                    <div className="flex flex-col gap-2 mb-3 px-1">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                          {selectedHistoryMonth
+                            ? `Records for ${chartData.find((c) => c.monthKey === selectedHistoryMonth)?.name || selectedHistoryMonth} (${displayedHistory.length})`
+                            : `Session Records (${displayedHistory.length})`}
+                        </h4>
+                      </div>
+                      {/* Status Filter Pills: All / Present / Absent / Vacation */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {([
+                          { id: "ALL", label: `All (${monthFilteredHistory.length})`, activeCls: "bg-slate-800 text-white" },
+                          { id: "PRESENT", label: `Present (${presentCount})`, activeCls: "bg-emerald-600 text-white" },
+                          { id: "ABSENT", label: `Absent (${absentCount})`, activeCls: "bg-rose-600 text-white" },
+                          { id: "VACATION", label: `Vacation (${vacationCount})`, activeCls: "bg-amber-600 text-white" },
+                        ] as const).map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setHistoryStatusFilter(tab.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                              historyStatusFilter === tab.id
+                                ? `${tab.activeCls} shadow-2xs`
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div className="space-y-2">
                       {displayedHistory.length === 0 ? (
@@ -3587,38 +4014,51 @@ const MembersList: React.FC<MembersListProps> = ({
                             member.id,
                           );
                           const service = record.serviceMap?.[member.id];
-
-                          let isVacationRecord = false;
-                          if (member.vacationStartDate && member.vacationEndDate) {
-                            const vStart = new Date(member.vacationStartDate).getTime();
-                            const vEnd = new Date(member.vacationEndDate).getTime();
-                            const rTime = new Date(record.date).getTime();
-                            if (rTime >= vStart && rTime <= vEnd) {
-                              isVacationRecord = true;
-                            }
-                          }
+                          const isVacationRecord = !isPresent && isDateInVacation(record.date);
 
                           return (
                             <div
                               key={`${record.date}-${index}`}
-                              className="flex items-center justify-between p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition-colors"
+                              className={`flex items-center justify-between p-3 rounded-xl border transition-colors ${
+                                isPresent
+                                  ? "border-emerald-100 bg-white hover:bg-emerald-50/30"
+                                  : isVacationRecord
+                                    ? "border-amber-200/80 bg-amber-50/40"
+                                    : "border-rose-100 bg-rose-50/30"
+                              }`}
                             >
                               <div className="flex items-center gap-3">
                                 <div
-                                  className={`w-10 h-10 rounded-full flex items-center justify-center border-2 ${isPresent ? "bg-emerald-50 border-emerald-500 text-emerald-600" : isVacationRecord ? "bg-amber-50 border-amber-400 text-amber-600" : "bg-slate-50 border-slate-200 text-slate-300"}`}
+                                  className={`w-10 h-10 rounded-full flex items-center justify-center border-2 shrink-0 ${
+                                    isPresent
+                                      ? "bg-emerald-50 border-emerald-500 text-emerald-600"
+                                      : isVacationRecord
+                                        ? "bg-amber-50 border-amber-400 text-amber-600"
+                                        : "bg-rose-50 border-rose-300 text-rose-500"
+                                  }`}
                                 >
                                   {isPresent ? (
-                                    <Activity size={20} />
+                                    <Activity size={18} />
+                                  ) : isVacationRecord ? (
+                                    <Calendar size={16} />
                                   ) : (
-                                    <X size={20} />
+                                    <X size={18} />
                                   )}
                                 </div>
                                 <div>
-                                  <div className="font-bold text-slate-700">
+                                  <div className="font-bold text-slate-800 text-sm">
                                     {formatDateDDMMYYYY(record.date)}
                                   </div>
-                                  <div className={`text-[10px] font-bold uppercase ${isVacationRecord && !isPresent ? "text-amber-600 font-black" : "text-slate-400"}`}>
-                                    {isPresent ? "Present" : isVacationRecord ? "Excused Break / Vacation" : "Absent"}
+                                  <div
+                                    className={`text-[10px] font-extrabold uppercase ${
+                                      isPresent
+                                        ? "text-emerald-600"
+                                        : isVacationRecord
+                                          ? "text-amber-700"
+                                          : "text-rose-600"
+                                    }`}
+                                  >
+                                    {isPresent ? "Present" : isVacationRecord ? "Vacation / Excused Break" : "Absent"}
                                   </div>
                                   {record.churchId !==
                                     member.assignedChurch && (
