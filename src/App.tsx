@@ -641,7 +641,17 @@ const App: React.FC = () => {
     } else {
       setActiveChurch("CM");
     }
-    refreshData();
+    if (typeof window !== "undefined" && navigator.onLine !== false && !isDemoMode()) {
+      loadData(true)
+        .then((fresh) => {
+          setData(fresh);
+          setLastSynced(new Date());
+          setSyncStatus("Cloud Synced");
+        })
+        .catch(() => refreshData());
+    } else {
+      refreshData();
+    }
   };
 
   const handleLogout = () => {
@@ -976,7 +986,7 @@ const App: React.FC = () => {
   const showAttendance = hasPermission("Attendance");
   const showMembers = hasPermission("People Hub");
   const showAnalytics = hasPermission("Analytics");
-  const showOutreach = hasPermission("Outreach") || normalizedName.includes("maxeen");
+  const showOutreach = hasPermission("Outreach");
   const showFinances = hasPermission("Finances");
   const showReports = hasPermission("Reports");
   const showSettings = isSuperAdminUser || hasPermission("Settings");

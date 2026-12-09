@@ -1,6 +1,6 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.14.0-indigo.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.14.1-indigo.svg)](src/version.ts)
 [![Release](https://img.shields.io/badge/release-Demo%20Sandbox%20%2B%20Church%20Age%20Ranges-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
@@ -96,7 +96,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 
 ### Outreach Hub (`OutreachHub.tsx`)
 - **Visitation and Calls**: Generates and tracks weekly visit and phone follow-up schedules across allocated `Member` children.
-- **Prayer Wall and Accounting**: Schedules weekday intercession slots, records prayer duration in minutes, and syncs totals to Firestore.
+- **Prayer Wall and Accounting**: Schedules weekday intercession slots manually via **Generate This Week**, provides an optional **Auto-Generate: ON/OFF** toggle (disabled by default and saved to Firestore), records prayer duration in minutes, and syncs totals to Firestore.
 - **Connect Directory**: Provides one-tap phone and WhatsApp follow-up actions for assigned cohorts, including First Timers and FNFs explicitly assigned to a shepherd.
 
 ### Reports and Insights (`ReportExport.tsx`)
@@ -111,7 +111,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **Church Units and Age Ranges**: Add, edit, or remove church units and configure each unit's display name, min/max age range, and next-church transition target, updating promotion badges, Due Soon reports, and automated alerts live.
 - **Organization Structure and Role-Scoped Isolation**: Manages directorates, zones, branches, and per-branch church units with live cascading updates, canonical scope matching for Zonal Heads (entire zone and all its branches), Branch Coordinators (assigned branch), and Admins (branch, zone, or full directorate), and strict isolation so empty locations never display records from other branches or zones.
 - **Interactive Demo Route (`/demo`)**: Visiting `/demo` (or `?demo=1`) launches a self-contained sandbox with realistic sample data, automatic sign-in, a live role switcher (`Admin`, `Zonal Head`, `Branch Coord`, `Shepherd`), and one-click Reset without reading from or writing to the live database.
-- **RBAC and Theme Palettes**: Configures granular role permissions and dynamic church color palettes.
+- **RBAC and Theme Palettes**: Configures granular module and subfeature role permissions persisted to Firestore (`settings.permissions`), synced immediately on login and enforced across all navigation tabs and actions, alongside dynamic church color palettes.
 
 ### Ministry App Suite Switcher (`AppSuiteSwitcher.tsx`)
 - Provides a 9-dot header switcher and launcher view to move between **Children's Ministry Attendance**, **Watchman**, and **Save N Know** inside one workspace.

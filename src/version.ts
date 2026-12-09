@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.14.0";
-export const APP_RELEASE_NAME = "Interactive /demo Sandbox and Configurable Church Age Ranges";
+export const APP_VERSION = "1.14.1";
+export const APP_RELEASE_NAME = "Database-Synced Role Permissions and Optional Prayer Wall Auto-Generation";
 export const APP_BUILD_DATE = "2026-12-09";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.14.1",
+    date: "2026-12-09",
+    title: "Database-Synced Role Permissions and Optional Prayer Wall Auto-Generation",
+    badge: "Current Release",
+    changes: [
+      "Synced latest database role permissions immediately on login and enforced configured subfeature permissions across People Hub, Attendance, Outreach, Reports, and Settings so every user group sees only their authorized modules and tabs.",
+      "Disabled automatic weekly Prayer Wall generation by default for shepherds and added an Auto-Generate ON/OFF toggle right inside Outreach -> Prayer Wall backed by database settings.",
+    ],
+  },
+  {
     version: "1.14.0",
     date: "2026-12-09",
     title: "Interactive /demo Sandbox and Configurable Church Age Ranges",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Added a public interactive /demo route (your-domain/demo) powered by an isolated in-memory demo dataset with auto-login, a live Role Switcher (Admin, Zonal Head, Branch Coord, Shepherd), and one-click Reset so you can showcase every feature safely without touching the live Firestore database.",
       "Upgraded Settings -> Church Branches into a full Church Units and Age Ranges manager allowing admins to add, modify, and configure min/max transition ages and next-church progression for existing and new church units, dynamically reflected across People Hub promotions, Due Soon reports, and automated transition alerts.",

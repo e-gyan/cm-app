@@ -49,6 +49,7 @@ import {
 } from "../services/storageService";
 import { sanitizeInput, determineGenderByName } from "../services/securityService";
 import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName } from "../lib/teacherDivision";
+import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { MemberAvatar } from "./MemberAvatar";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
@@ -197,6 +198,20 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
   const [attendanceMode, setAttendanceMode] = useState<"MEMBERS" | "STAFF">(
     () => (sessionStorage.getItem("attendance_mode") as any) || "MEMBERS",
   );
+  const canAccessChildrenAttendance =
+    isSuperAdminUser(currentUser) ||
+    hasRoleSubfeature(data, currentUser.role || "", "Attendance", "MEMBERS");
+  const canAccessStaffAttendance =
+    isSuperAdminUser(currentUser) ||
+    hasRoleSubfeature(data, currentUser.role || "", "Attendance", "STAFF");
+
+  useEffect(() => {
+    if (attendanceMode === "MEMBERS" && !canAccessChildrenAttendance && canAccessStaffAttendance) {
+      setAttendanceMode("STAFF");
+    } else if (attendanceMode === "STAFF" && !canAccessStaffAttendance && canAccessChildrenAttendance) {
+      setAttendanceMode("MEMBERS");
+    }
+  }, [attendanceMode, canAccessChildrenAttendance, canAccessStaffAttendance]);
   const [selectedShepherdFilter, setSelectedShepherdFilter] = useState<string>("ALL");
   const [prefillNotice, setPrefillNotice] = useState<{ count: number; periodLabel: string } | null>(null);
 
@@ -1946,6 +1961,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           <div className="flex flex-wrap justify-between items-center gap-2">
             {/* Members vs Shepherds Mode Toggle (Accessible on all screen sizes) */}
             <div className="flex bg-slate-100 p-1 rounded-2xl shrink-0 border border-slate-200/60 shadow-2xs">
+              {canAccessChildrenAttendance && (
               <button
                 type="button"
                 onClick={() => {
@@ -1957,6 +1973,8 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                 <Users size={13} className={attendanceMode === "MEMBERS" ? "text-indigo-600" : "text-slate-400"} />
                 <span>Members</span>
               </button>
+              )}
+              {canAccessStaffAttendance && (
               <button
                 type="button"
                 onClick={() => {
@@ -1968,6 +1986,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                 <UserCheck size={13} className={attendanceMode === "STAFF" ? "text-white" : "text-slate-400"} />
                 <span>Shepherds</span>
               </button>
+              )}
             </div>
 
             {/* Quick Action Buttons on mobile (resized cleanly to fit all mobile screens) */}

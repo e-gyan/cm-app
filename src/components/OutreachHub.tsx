@@ -1,5 +1,5 @@
 import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName } from "../lib/teacherDivision";
-import { generatePrayerSchedule, generateOutreachSchedule } from "../services/storageService";
+import { generatePrayerSchedule, generateOutreachSchedule, updateSettings } from "../services/storageService";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
@@ -470,8 +470,31 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
     currentUser.name,
   ]);
 
-  // --- AUTO GENERATION FOR CURRENT WEEK ---
+  const isAutoPrayerGenEnabled = data.settings?.autoGeneratePrayerWall === true;
+
+  const handleToggleAutoPrayerGen = async () => {
+    const nextVal = !isAutoPrayerGenEnabled;
+    try {
+      await updateSettings({
+        ...data.settings,
+        autoGeneratePrayerWall: nextVal,
+      });
+      onUpdate();
+      setGenMsg({
+        type: "success",
+        text: nextVal
+          ? "Automatic weekly Prayer Wall generation enabled."
+          : "Automatic weekly Prayer Wall generation disabled.",
+      });
+      setTimeout(() => setGenMsg(null), 3000);
+    } catch (err) {
+      console.error("Failed to update Prayer Wall auto-generation setting:", err);
+    }
+  };
+
+  // --- OPTIONAL AUTO GENERATION FOR CURRENT WEEK (OFF BY DEFAULT) ---
   useEffect(() => {
+    if (!isAutoPrayerGenEnabled) return;
     const checkAndAutoGenerate = async () => {
       if (!data.members || data.members.length === 0) return;
 
@@ -518,7 +541,7 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
     // Short delay to ensure data is loaded
     const timer = setTimeout(checkAndAutoGenerate, 1000);
     return () => clearTimeout(timer);
-  }, [data.prayerSchedule?.length, shepherdAssignedChildIds, currentUser.id, onUpdate]);
+  }, [isAutoPrayerGenEnabled, data.prayerSchedule?.length, shepherdAssignedChildIds, currentUser.id, onUpdate]);
 
   // --- ACTIONS ---
 
@@ -2062,12 +2085,31 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
               <p className="text-indigo-100 text-sm opacity-90 mb-4">
                 Interceding for 5 specific children daily.
               </p>
-              <button
-                onClick={handleGeneratePrayer}
-                className="px-4 py-2 bg-white text-indigo-600 rounded-xl font-bold text-xs shadow-sm hover:bg-indigo-50 active:scale-95 transition-all flex items-center gap-2"
-              >
-                <RefreshCw size={14} /> Generate This Week
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  onClick={handleGeneratePrayer}
+                  className="px-4 py-2 bg-white text-indigo-600 rounded-xl font-bold text-xs shadow-sm hover:bg-indigo-50 active:scale-95 transition-all flex items-center gap-2"
+                >
+                  <RefreshCw size={14} /> Generate This Week
+                </button>
+                <button
+                  type="button"
+                  onClick={handleToggleAutoPrayerGen}
+                  className={`px-3.5 py-2 rounded-xl font-bold text-xs transition-all flex items-center gap-2 border ${
+                    isAutoPrayerGenEnabled
+                      ? "bg-emerald-500/25 text-white border-emerald-300/60 hover:bg-emerald-500/35"
+                      : "bg-white/10 text-indigo-100 border-white/25 hover:bg-white/20"
+                  }`}
+                  title="Toggle automatic weekly Prayer Wall generation for shepherds"
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      isAutoPrayerGenEnabled ? "bg-emerald-300" : "bg-indigo-200/60"
+                    }`}
+                  />
+                  <span>Auto-Generate: {isAutoPrayerGenEnabled ? "ON" : "OFF"}</span>
+                </button>
+              </div>
             </div>
             <div className="absolute right-0 bottom-0 opacity-10 transform translate-x-4 translate-y-4">
               <Heart size={120} />

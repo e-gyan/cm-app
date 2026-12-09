@@ -224,6 +224,7 @@ export interface AppSettings {
   showSundayAttendanceCountOnChildRecord?: boolean;
   sundayPrefillConfig?: SundayPrefillConfig;
   roleCategories?: RoleCategoryConfig[];
+  autoGeneratePrayerWall?: boolean;
   notificationConfig?: NotificationAlertConfig;
 }
 

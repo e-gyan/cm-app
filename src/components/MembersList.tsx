@@ -59,6 +59,7 @@ import {
 import { updateMember, addMember, deleteMember, bulkArchiveMembers, bulkDeleteMembers, computeChildYearlyAttendance } from "../services/storageService";
 import { uploadMemberPhoto } from "../services/firebase";
 import { sanitizeInput } from "../services/securityService";
+import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import {
   matchesScope,
   getScopeDisplayLabel,
@@ -113,10 +114,20 @@ const MembersList: React.FC<MembersListProps> = ({
   ].includes(currentUser.role || "");
   const isAdmin = isLeadership;
   const isTeacher = currentUser.role === "TEACHER";
+  const isSuperAdmin = isSuperAdminUser(currentUser);
+  const canViewMembersTab =
+    isSuperAdmin || hasRoleSubfeature(data, currentUser.role || "", "People Hub", "MEMBERS");
+  const canViewTeachersTab =
+    isSuperAdmin || hasRoleSubfeature(data, currentUser.role || "", "People Hub", "TEACHERS");
+  const canAddMember =
+    isSuperAdmin || hasRoleSubfeature(data, currentUser.role || "", "People Hub", "add_member");
+  const canEditMember =
+    isSuperAdmin || hasRoleSubfeature(data, currentUser.role || "", "People Hub", "edit_member");
 
-  // Teachers can edit if they are viewing their own church
+  // Teachers can edit if they are viewing their own church and have edit/add permission
   const canManage =
-    isAdmin || (isTeacher && activeChurch === currentUser.assignedChurch);
+    (isAdmin || (isTeacher && activeChurch === currentUser.assignedChurch)) &&
+    (canAddMember || canEditMember);
 
   // Dynamic list of churches
   const availableChurches = Array.isArray(data.settings?.churches) ? data.settings?.churches : ["UJ", "LJ", "K", "I", "N"];
@@ -140,6 +151,14 @@ const MembersList: React.FC<MembersListProps> = ({
     "A-Z" | "Z-A" | "ATTENDANCE_HIGH" | "ATTENDANCE_LOW" | "RECENTLY_ADDED" | "AGE_YOUNGEST" | "AGE_OLDEST"
   >(() => (sessionStorage.getItem("members_sortOrder") as any) || "A-Z");
   const [searchTerm, setSearchTerm] = useState("");
+  React.useEffect(() => {
+    if (hubTab === "MEMBERS" && !canViewMembersTab && canViewTeachersTab) {
+      setHubTab("TEACHERS");
+    } else if (hubTab === "TEACHERS" && !canViewTeachersTab && canViewMembersTab) {
+      setHubTab("MEMBERS");
+    }
+  }, [hubTab, canViewMembersTab, canViewTeachersTab]);
+
   const [selectedShepherdFilter, setSelectedShepherdFilter] = useState<string>("ALL");
   const [showIncompleteOnly, setShowIncompleteOnly] = useState<boolean>(false);
 
@@ -3229,6 +3248,7 @@ const MembersList: React.FC<MembersListProps> = ({
             </button>
           )}
           <div className="flex bg-gray-100 p-1 rounded-xl">
+            {canViewMembersTab && (
             <button
               onClick={() => setHubTab("MEMBERS")}
               className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${hubTab === "MEMBERS" ? "bg-white shadow-sm text-indigo-600" : "text-gray-500"}`}
@@ -3237,6 +3257,8 @@ const MembersList: React.FC<MembersListProps> = ({
                 <User size={16} /> Members
               </span>
             </button>
+            )}
+            {canViewTeachersTab && (
             <button
               onClick={() => setHubTab("TEACHERS")}
               className={`px-4 py-2 text-sm font-bold rounded-lg transition-all ${hubTab === "TEACHERS" ? "bg-white shadow-sm text-purple-600" : "text-gray-500"}`}
@@ -3245,6 +3267,7 @@ const MembersList: React.FC<MembersListProps> = ({
                 <Briefcase size={16} /> Shepherds
               </span>
             </button>
+            )}
           </div>
         </div>
       </div>
