@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.16.0";
-export const APP_RELEASE_NAME = "Calendar-Sunday History, Multi-Period Vacations, and Automated Status Rules";
+export const APP_VERSION = "1.16.1";
+export const APP_RELEASE_NAME = "Mobile-Fitted Notification Alerts";
 export const APP_BUILD_DATE = "2026-12-12";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.16.1",
+    date: "2026-12-12",
+    title: "Mobile-Fitted Notification Alerts",
+    badge: "Current Release",
+    changes: [
+      "Refactored the Notification Bell dropdown on mobile into a full-width inset panel with tap-outside backdrop, safe-area top positioning, close button, and always-visible mark-as-read action.",
+      "Fixed foreground mobile and offline alert toasts and People Hub status toasts to fit narrow mobile viewports cleanly without horizontal clipping or animation transform offset.",
+    ],
+  },
+  {
     version: "1.16.0",
     date: "2026-12-12",
     title: "Calendar-Sunday History, Multi-Period Vacations, and Automated Status Rules",
-    badge: "Current Release",
     changes: [
       "Upgraded Attendance History to enumerate every calendar Sunday per month since a child's first recorded attendance (showing exact Present, Absent such as 0/5, and Vacation counts with accurate yearly totals).",
       "Upgraded the Vacation manager to support multiple excused date ranges per child with optional notes and full yearly history (Active Now, Upcoming, Previous) shown in both the Vacation modal and Attendance History.",

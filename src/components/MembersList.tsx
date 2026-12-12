@@ -4594,16 +4594,16 @@ const MembersList: React.FC<MembersListProps> = ({
       )}
       {/* TOAST NOTIFICATION */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 animate-in slide-in-from-top-4 fade-in duration-300">
-          <div className="bg-emerald-50 text-emerald-800 border border-emerald-200 p-4 rounded-2xl shadow-xl flex items-start gap-4 max-w-sm">
+        <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] inset-x-3 sm:inset-x-auto sm:top-6 sm:right-6 z-[130] pointer-events-none">
+          <div className="pointer-events-auto bg-emerald-50 text-emerald-800 border border-emerald-200 p-3 sm:p-4 rounded-2xl shadow-xl flex items-start gap-3 sm:gap-4 w-full sm:max-w-sm animate-in slide-in-from-top-4 fade-in duration-300">
             <div className="p-2 bg-emerald-100 rounded-full shrink-0">
-              <CheckCircle size={20} className="text-emerald-600" />
+              <CheckCircle size={18} className="text-emerald-600 sm:w-5 sm:h-5" />
             </div>
-            <div className="flex-1">
-              <h4 className="font-bold text-emerald-900">{toastMessage.title}</h4>
-              <p className="text-emerald-700 text-sm">{toastMessage.message}</p>
+            <div className="flex-1 min-w-0">
+              <h4 className="font-bold text-sm sm:text-base text-emerald-900 break-words">{toastMessage.title}</h4>
+              <p className="text-emerald-700 text-xs sm:text-sm break-words leading-snug">{toastMessage.message}</p>
             </div>
-            <button onClick={() => setToastMessage(null)} className="text-emerald-500 hover:text-emerald-700">
+            <button onClick={() => setToastMessage(null)} className="p-1 text-emerald-500 hover:text-emerald-700 shrink-0" aria-label="Dismiss notification">
               <X size={16} />
             </button>
           </div>

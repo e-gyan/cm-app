@@ -1151,98 +1151,116 @@ const App: React.FC = () => {
   );
 
   const NotificationDropdown = () => (
-    <div className="absolute top-12 right-0 w-84 sm:w-96 max-w-[calc(100vw-2rem)] bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden z-[100] animate-in fade-in zoom-in-95 origin-top-right">
-      <div className="p-3.5 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
-        <span className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse"></span>
-          Activity Notifications ({myNotifications.length})
-        </span>
-        {myNotifications.length > 0 && (
-          <button
-            onClick={handleClearAll}
-            className="text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors"
-          >
-            Clear All
-          </button>
-        )}
-      </div>
-      <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
-        {myNotifications.length === 0 ? (
-          <div className="p-8 text-center text-slate-400 text-sm">
-            No new activity notifications in your scope
-          </div>
-        ) : (
-          myNotifications.map((n) => {
-            const typeConfig = (() => {
-              switch (n.type) {
-                case "ATTENDANCE":
-                  return { label: "Attendance", color: "bg-emerald-500", text: "text-emerald-700", bg: "bg-emerald-50" };
-                case "MEMBER_ADDED":
-                  return { label: "Member Added", color: "bg-blue-600", text: "text-blue-700", bg: "bg-blue-50" };
-                case "TRANSACTION":
-                  return { label: "Finances", color: "bg-amber-500", text: "text-amber-700", bg: "bg-amber-50" };
-                case "OUTREACH":
-                  return { label: "Outreach", color: "bg-purple-600", text: "text-purple-700", bg: "bg-purple-50" };
-                case "PRAYER":
-                  return { label: "Prayer", color: "bg-sky-500", text: "text-sky-700", bg: "bg-sky-50" };
-                case "ORGANIZATION":
-                  return { label: "Organization", color: "bg-rose-500", text: "text-rose-700", bg: "bg-rose-50" };
-                case "PROMOTION":
-                  return { label: "Promotion", color: "bg-indigo-600", text: "text-indigo-700", bg: "bg-indigo-50" };
-                case "STATUS_CHANGE":
-                  return { label: "Status Update", color: "bg-teal-500", text: "text-teal-700", bg: "bg-teal-50" };
-                case "BIRTHDAY":
-                  return { label: "Birthday", color: "bg-pink-500", text: "text-pink-700", bg: "bg-pink-50" };
-                default:
-                  return { label: (n.type || "Activity").replace("_", " "), color: "bg-slate-500", text: "text-slate-700", bg: "bg-slate-50" };
-              }
-            })();
-
-            const formattedTime = (() => {
-              try {
-                const d = new Date(n.createdAt);
-                return `${d.toLocaleDateString([], { month: "short", day: "numeric" })} • ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-              } catch {
-                return n.createdAt;
-              }
-            })();
-
-            return (
-              <div
-                key={n.id}
-                className="p-3.5 hover:bg-slate-50/80 transition-colors relative group"
+    <>
+      <div
+        className="fixed inset-0 z-[95] bg-slate-900/20 backdrop-blur-[1px] sm:hidden"
+        onClick={() => setIsNotificationsOpen(false)}
+        aria-hidden="true"
+      />
+      <div className="fixed inset-x-3 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)] sm:inset-x-auto sm:absolute sm:top-12 sm:right-0 sm:w-96 max-h-[calc(100dvh-6rem)] sm:max-h-none flex flex-col bg-white rounded-2xl shadow-2xl border border-slate-100 overflow-hidden z-[100] animate-in fade-in zoom-in-95 origin-top sm:origin-top-right">
+        <div className="p-3 sm:p-3.5 bg-slate-50 border-b border-slate-100 flex justify-between items-center gap-2 shrink-0">
+          <span className="text-[11px] sm:text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5 min-w-0 truncate">
+            <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse shrink-0"></span>
+            <span className="truncate">Notifications ({myNotifications.length})</span>
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {myNotifications.length > 0 && (
+              <button
+                onClick={handleClearAll}
+                className="text-xs font-bold text-indigo-600 hover:text-indigo-800 transition-colors px-1.5 py-0.5 rounded-md hover:bg-indigo-50"
               >
-                <div className="flex items-start gap-3">
-                  <span className={`shrink-0 w-2.5 h-2.5 mt-1.5 rounded-full ${typeConfig.color}`}></span>
-                  <div className="flex-1 min-w-0 space-y-1">
-                    <p className="text-xs font-semibold text-slate-800 break-words whitespace-normal leading-relaxed">
-                      {n.message}
-                    </p>
-                    <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-400 font-medium">
-                      <span className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${typeConfig.bg} ${typeConfig.text}`}>
-                        {typeConfig.label}
-                      </span>
-                      {n.actorName && <span>by {n.actorName}</span>}
-                      {n.branchId && n.branchId !== "ALL" && (
-                        <span className="font-semibold text-slate-500">[{n.branchId}]</span>
-                      )}
-                      <span>• {formattedTime}</span>
+                Clear All
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsNotificationsOpen(false)}
+              className="sm:hidden p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200/70 transition-colors"
+              aria-label="Close notifications"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+        <div className="flex-1 max-h-[65dvh] sm:max-h-96 overflow-y-auto divide-y divide-slate-100 overscroll-contain">
+          {myNotifications.length === 0 ? (
+            <div className="p-6 sm:p-8 text-center text-slate-400 text-sm">
+              No new activity notifications in your scope
+            </div>
+          ) : (
+            myNotifications.map((n) => {
+              const typeConfig = (() => {
+                switch (n.type) {
+                  case "ATTENDANCE":
+                    return { label: "Attendance", color: "bg-emerald-500", text: "text-emerald-700", bg: "bg-emerald-50" };
+                  case "MEMBER_ADDED":
+                    return { label: "Member Added", color: "bg-blue-600", text: "text-blue-700", bg: "bg-blue-50" };
+                  case "TRANSACTION":
+                    return { label: "Finances", color: "bg-amber-500", text: "text-amber-700", bg: "bg-amber-50" };
+                  case "OUTREACH":
+                    return { label: "Outreach", color: "bg-purple-600", text: "text-purple-700", bg: "bg-purple-50" };
+                  case "PRAYER":
+                    return { label: "Prayer", color: "bg-sky-500", text: "text-sky-700", bg: "bg-sky-50" };
+                  case "ORGANIZATION":
+                    return { label: "Organization", color: "bg-rose-500", text: "text-rose-700", bg: "bg-rose-50" };
+                  case "PROMOTION":
+                    return { label: "Promotion", color: "bg-indigo-600", text: "text-indigo-700", bg: "bg-indigo-50" };
+                  case "STATUS_CHANGE":
+                    return { label: "Status Update", color: "bg-teal-500", text: "text-teal-700", bg: "bg-teal-50" };
+                  case "BIRTHDAY":
+                    return { label: "Birthday", color: "bg-pink-500", text: "text-pink-700", bg: "bg-pink-50" };
+                  default:
+                    return { label: (n.type || "Activity").replace("_", " "), color: "bg-slate-500", text: "text-slate-700", bg: "bg-slate-50" };
+                }
+              })();
+
+              const formattedTime = (() => {
+                try {
+                  const d = new Date(n.createdAt);
+                  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })} • ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+                } catch {
+                  return n.createdAt;
+                }
+              })();
+
+              return (
+                <div
+                  key={n.id}
+                  className="p-3 sm:p-3.5 hover:bg-slate-50/80 transition-colors relative group"
+                >
+                  <div className="flex items-start gap-2.5 sm:gap-3">
+                    <span className={`shrink-0 w-2.5 h-2.5 mt-1.5 rounded-full ${typeConfig.color}`}></span>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <p className="text-xs font-semibold text-slate-800 break-words whitespace-normal leading-relaxed">
+                        {n.message}
+                      </p>
+                      <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-slate-400 font-medium">
+                        <span className={`px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${typeConfig.bg} ${typeConfig.text}`}>
+                          {typeConfig.label}
+                        </span>
+                        {n.actorName && <span className="break-words">by {n.actorName}</span>}
+                        {n.branchId && n.branchId !== "ALL" && (
+                          <span className="font-semibold text-slate-500">[{n.branchId}]</span>
+                        )}
+                        <span>• {formattedTime}</span>
+                      </div>
                     </div>
+                    <button
+                      onClick={() => handleMarkRead(n.id)}
+                      className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-slate-100 shrink-0"
+                      title="Mark as read"
+                      aria-label="Mark as read"
+                    >
+                      <Check size={15} />
+                    </button>
                   </div>
-                  <button
-                    onClick={() => handleMarkRead(n.id)}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-slate-100 shrink-0"
-                    title="Mark as read"
-                  >
-                    <Check size={15} />
-                  </button>
                 </div>
-              </div>
-            );
-          })
-        )}
+              );
+            })
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 
   return (
@@ -1402,33 +1420,33 @@ const App: React.FC = () => {
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         {/* Live Foreground Mobile/Offline Notification Alert Toast */}
         {liveAlertToast && (
-          <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[140] w-[calc(100vw-1.5rem)] max-w-md animate-in fade-in slide-in-from-top-3">
-            <div className="bg-slate-900/95 backdrop-blur-md text-white p-3.5 rounded-2xl shadow-2xl border border-indigo-500/40 flex items-start gap-3">
-              <div className="w-9 h-9 rounded-xl bg-indigo-600/30 border border-indigo-400/40 text-indigo-300 flex items-center justify-center shrink-0 mt-0.5">
-                <Bell size={18} />
+          <div className="fixed inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 top-[max(0.75rem,env(safe-area-inset-top))] z-[140] sm:w-full sm:max-w-md pointer-events-none">
+            <div className="pointer-events-auto bg-slate-900/95 backdrop-blur-md text-white p-3 sm:p-3.5 rounded-2xl shadow-2xl border border-indigo-500/40 flex items-start gap-2.5 sm:gap-3 animate-in fade-in slide-in-from-top-3">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-600/30 border border-indigo-400/40 text-indigo-300 flex items-center justify-center shrink-0 mt-0.5">
+                <Bell size={16} className="sm:w-[18px] sm:h-[18px]" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-extrabold text-xs text-white">
+                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                  <span className="font-extrabold text-xs text-white break-words">
                     {liveAlertToast.title}
                   </span>
                   {liveAlertToast.isOffline && (
-                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30 shrink-0">
                       Offline Alert
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-200 mt-0.5 leading-snug break-words">
+                <p className="text-[11px] sm:text-xs text-slate-200 mt-0.5 leading-snug break-words line-clamp-3">
                   {liveAlertToast.body}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setLiveAlertToast(null)}
-                className="p-1 text-slate-400 hover:text-white rounded-lg transition-colors shrink-0"
+                className="p-1.5 -mr-1 -mt-0.5 text-slate-400 hover:text-white rounded-lg transition-colors shrink-0"
                 aria-label="Dismiss alert"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
           </div>
