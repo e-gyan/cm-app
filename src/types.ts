@@ -89,6 +89,14 @@ export interface PromotionRecord {
   toChurch: string;
 }
 
+export interface VacationPeriod {
+  id: string;
+  startDate: string;
+  endDate: string;
+  note?: string;
+  createdAt?: string;
+}
+
 export interface Member {
   addedAt?: number;
   id: string;
@@ -114,6 +122,7 @@ export interface Member {
   lastActivationDate?: string;
   vacationStartDate?: string;
   vacationEndDate?: string;
+  vacationPeriods?: VacationPeriod[];
   assignedTeacherId?: string;
   householdId?: string;
   householdName?: string;
@@ -211,6 +220,17 @@ export interface ChurchUnitConfig {
   nextChurch?: string;
 }
 
+export interface StatusAutomationConfig {
+  enabled: boolean;
+  firstTimerInitialStatus: "Not Active" | "Active";
+  firstTimerToFnfCount: number;
+  firstTimerMissedInconsistent: number;
+  fnfActiveCount: number;
+  fnfToMemberCount: number;
+  memberMissedInconsistent: number;
+  memberMissedNotActive: number;
+}
+
 export interface AppSettings {
   organization?: AppOrganization;
   churches?: any;
@@ -225,6 +245,7 @@ export interface AppSettings {
   sundayPrefillConfig?: SundayPrefillConfig;
   roleCategories?: RoleCategoryConfig[];
   autoGeneratePrayerWall?: boolean;
+  statusAutomation?: StatusAutomationConfig;
   notificationConfig?: NotificationAlertConfig;
 }
 

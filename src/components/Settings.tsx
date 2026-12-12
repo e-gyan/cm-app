@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { AppData, Member, AppSettings, RoleCategoryConfig, ChurchUnitConfig } from "../types";
-import { updateSettings, renameBranchCascade, renameZoneCascade, regroupFnfAndFirstTimers } from "../services/storageService";
+import { AppData, Member, AppSettings, RoleCategoryConfig, ChurchUnitConfig, StatusAutomationConfig } from "../types";
+import {
+  updateSettings,
+  renameBranchCascade,
+  renameZoneCascade,
+  regroupFnfAndFirstTimers,
+  getEffectiveStatusAutomationConfig,
+  applyStatusAutomationRulesNow,
+} from "../services/storageService";
 import { getEffectiveRoleCategories, getEffectiveChurchConfigs } from "../lib/teacherDivision";
 import { hasRoleSubfeature } from "../lib/permissions";
 import { doc, getDoc } from "firebase/firestore";
@@ -126,6 +133,7 @@ const Settings: React.FC<SettingsProps> = ({
   const [selectedConfigChurch, setSelectedConfigChurch] = useState(activeChurch);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isRegrouping, setIsRegrouping] = useState(false);
+  const [isApplyingStatusRules, setIsApplyingStatusRules] = useState(false);
 
   const [duplicateRecords, setDuplicateRecords] = useState<{
     date: string;
@@ -1204,6 +1212,216 @@ const Settings: React.FC<SettingsProps> = ({
                     {minApp === 1 ? "Sunday" : "Sundays"} recorded in the past{" "}
                     <strong className="font-extrabold">{periodSummary}</strong>. Saved records are never overwritten.
                   </p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Attendance Status and Role Progression Automation */}
+        {(() => {
+          const autoCfg = getEffectiveStatusAutomationConfig(localSettings);
+          const updateAutoCfg = (patch: Partial<StatusAutomationConfig>) => {
+            applyComponentSetting({
+              statusAutomation: {
+                ...autoCfg,
+                ...patch,
+              },
+            });
+          };
+
+          const handleRunStatusAutomation = async () => {
+            setIsApplyingStatusRules(true);
+            try {
+              const res = await applyStatusAutomationRulesNow();
+              onUpdate();
+              setStatusMsg({
+                type: "success",
+                text:
+                  res.changedCount > 0
+                    ? `Status rules applied: ${res.changedCount} child profile(s) updated.`
+                    : "All child profiles already match the configured status rules.",
+              });
+              setTimeout(() => setStatusMsg(null), 4000);
+            } catch (err) {
+              console.error("Failed to apply status automation rules:", err);
+              setStatusMsg({ type: "error", text: "Failed to apply status rules." });
+            } finally {
+              setIsApplyingStatusRules(false);
+            }
+          };
+
+          return (
+            <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div>
+                  <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
+                    <Activity size={18} className="text-emerald-600" />
+                    Status and Role Progression Rules
+                  </h4>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    Automate First Timer, FNF, and Member status transitions from Sunday attendance and vacation periods.
+                  </p>
+                </div>
+
+                <label className="inline-flex items-center gap-2.5 px-3.5 py-2 bg-white rounded-xl border border-slate-200 cursor-pointer hover:border-emerald-300 transition-all shrink-0 self-start">
+                  <span className="text-xs font-bold text-slate-700">
+                    {autoCfg.enabled ? "Enabled" : "Disabled"}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={autoCfg.enabled}
+                    onChange={(e) => updateAutoCfg({ enabled: e.target.checked })}
+                    className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500 cursor-pointer"
+                  />
+                </label>
+              </div>
+
+              <div className={`space-y-3 transition-opacity ${autoCfg.enabled ? "opacity-100" : "opacity-55 pointer-events-none"}`}>
+                {/* First Timer Rules */}
+                <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-orange-600 block">
+                    First Timers
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">Initial Status</label>
+                      <select
+                        value={autoCfg.firstTimerInitialStatus}
+                        onChange={(e) =>
+                          updateAutoCfg({ firstTimerInitialStatus: e.target.value as "Not Active" | "Active" })
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="Not Active">Not Active</option>
+                        <option value="Active">Active</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Attendances to FNF (Active)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={autoCfg.firstTimerToFnfCount}
+                        onChange={(e) =>
+                          updateAutoCfg({ firstTimerToFnfCount: Math.max(1, parseInt(e.target.value, 10) || 2) })
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Missed Sundays → Inconsistent
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={autoCfg.firstTimerMissedInconsistent}
+                        onChange={(e) =>
+                          updateAutoCfg({ firstTimerMissedInconsistent: Math.max(1, parseInt(e.target.value, 10) || 5) })
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* FNF Rules */}
+                <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-600 block">
+                    FNFs (Friends and Family)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Sunday Attendances → Active
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={autoCfg.fnfActiveCount}
+                        onChange={(e) =>
+                          updateAutoCfg({ fnfActiveCount: Math.max(1, parseInt(e.target.value, 10) || 5) })
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Total Attendances → Member (Active)
+                      </label>
+                      <input
+                        type="number"
+                        min={2}
+                        max={52}
+                        value={autoCfg.fnfToMemberCount}
+                        onChange={(e) =>
+                          updateAutoCfg({ fnfToMemberCount: Math.max(2, parseInt(e.target.value, 10) || 10) })
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Member & FNF Absence Thresholds */}
+                <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-600 block">
+                    Members and FNFs Absence Thresholds (Vacation Periods Excluded)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Missed Sundays → Inconsistent
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={52}
+                        value={autoCfg.memberMissedInconsistent}
+                        onChange={(e) =>
+                          updateAutoCfg({ memberMissedInconsistent: Math.max(1, parseInt(e.target.value, 10) || 8) })
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                        Missed Sundays → Not Active
+                      </label>
+                      <input
+                        type="number"
+                        min={2}
+                        max={52}
+                        value={autoCfg.memberMissedNotActive}
+                        onChange={(e) =>
+                          updateAutoCfg({ memberMissedNotActive: Math.max(2, parseInt(e.target.value, 10) || 15) })
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Apply Now Footer */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
+                  <p className="text-xs font-medium text-emerald-900">
+                    Rules run automatically on attendance saves. Excused vacation periods pause absence counts.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleRunStatusAutomation}
+                    disabled={isApplyingStatusRules}
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all shrink-0 self-start sm:self-center flex items-center gap-1.5"
+                  >
+                    <RefreshCw size={13} className={isApplyingStatusRules ? "animate-spin" : ""} />
+                    <span>{isApplyingStatusRules ? "Applying..." : "Apply Rules Now"}</span>
+                  </button>
                 </div>
               </div>
             </div>

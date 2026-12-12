@@ -5,6 +5,7 @@ import {
   Member,
   MemberType,
   MemberStatus,
+  VacationPeriod,
   type Church,
   type Role,
   PromotionRecord,
@@ -56,7 +57,16 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
-import { updateMember, addMember, deleteMember, bulkArchiveMembers, bulkDeleteMembers, computeChildYearlyAttendance } from "../services/storageService";
+import {
+  updateMember,
+  addMember,
+  deleteMember,
+  bulkArchiveMembers,
+  bulkDeleteMembers,
+  computeChildYearlyAttendance,
+  getMemberVacationPeriods,
+  isDateInMemberVacation,
+} from "../services/storageService";
 import { uploadMemberPhoto } from "../services/firebase";
 import { sanitizeInput } from "../services/securityService";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
@@ -356,6 +366,7 @@ const MembersList: React.FC<MembersListProps> = ({
   const [vacationMember, setVacationMember] = useState<Member | null>(null);
   const [vacationStart, setVacationStart] = useState("");
   const [vacationEnd, setVacationEnd] = useState("");
+  const [vacationNote, setVacationNote] = useState("");
 
   const handleSavePhotoStudio = async (dataUrl: string) => {
     try {
@@ -904,18 +915,55 @@ const MembersList: React.FC<MembersListProps> = ({
     onUpdate();
   };
 
-  const handleVacationSave = async () => {
-    if (vacationMember) {
-      const target = vacationMember;
-      const start = vacationStart;
-      const end = vacationEnd;
-      setVacationMember(null);
+  const handleAddVacationPeriod = async () => {
+    if (!vacationMember || !vacationStart || !vacationEnd) return;
+    const start = vacationStart <= vacationEnd ? vacationStart : vacationEnd;
+    const end = vacationEnd >= vacationStart ? vacationEnd : vacationStart;
+    const existing = getMemberVacationPeriods(vacationMember);
+    const newPeriod: VacationPeriod = {
+      id: `vac-${Date.now()}`,
+      startDate: start,
+      endDate: end,
+      note: vacationNote.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    const nextPeriods = [newPeriod, ...existing].sort((a, b) =>
+      b.startDate.localeCompare(a.startDate),
+    );
+    const updatedMember: Member = {
+      ...vacationMember,
+      vacationPeriods: nextPeriods,
+      vacationStartDate: nextPeriods[0]?.startDate || "",
+      vacationEndDate: nextPeriods[0]?.endDate || "",
+    };
+    setVacationMember(updatedMember);
+    setVacationStart("");
+    setVacationEnd("");
+    setVacationNote("");
+    try {
+      await updateMember(vacationMember.id, updatedMember);
       onUpdate();
-      updateMember(target.id, {
-        ...target,
-        vacationStartDate: start,
-        vacationEndDate: end
-      }).catch(console.error);
+    } catch (err) {
+      console.error("Failed to save vacation period:", err);
+    }
+  };
+
+  const handleRemoveVacationPeriod = async (periodId: string) => {
+    if (!vacationMember) return;
+    const existing = getMemberVacationPeriods(vacationMember);
+    const nextPeriods = existing.filter((p) => p.id !== periodId);
+    const updatedMember: Member = {
+      ...vacationMember,
+      vacationPeriods: nextPeriods,
+      vacationStartDate: nextPeriods[0]?.startDate || "",
+      vacationEndDate: nextPeriods[0]?.endDate || "",
+    };
+    setVacationMember(updatedMember);
+    try {
+      await updateMember(vacationMember.id, updatedMember);
+      onUpdate();
+    } catch (err) {
+      console.error("Failed to remove vacation period:", err);
     }
   };
 
@@ -3795,13 +3843,9 @@ const MembersList: React.FC<MembersListProps> = ({
                   });
                 }
 
+                const memberVacationPeriods = getMemberVacationPeriods(member);
                 const isDateInVacation = (dateStr: string): boolean => {
-                  if (!member.vacationStartDate && !member.vacationEndDate) return false;
-                  const rTime = new Date(dateStr).getTime();
-                  if (isNaN(rTime)) return false;
-                  const vStart = member.vacationStartDate ? new Date(member.vacationStartDate).getTime() : -Infinity;
-                  const vEnd = member.vacationEndDate ? new Date(member.vacationEndDate).getTime() : Infinity;
-                  return rTime >= vStart && rTime <= vEnd;
+                  return isDateInMemberVacation(member, dateStr);
                 };
 
                 const monthFilteredHistory = selectedHistoryMonth
@@ -3829,23 +3873,37 @@ const MembersList: React.FC<MembersListProps> = ({
 
                 return (
                   <>
-                    {/* Stored Vacation Period Banner from Database */}
-                    {(member.vacationStartDate || member.vacationEndDate || member.status === MemberStatus.VACATION) && (
-                      <div className="mb-3 p-3 rounded-2xl bg-amber-50/90 border border-amber-200 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Calendar size={16} className="text-amber-600 shrink-0" />
-                          <div className="text-xs text-amber-950">
-                            <span className="font-extrabold block">Vacation Period (Database Record)</span>
-                            <span className="font-semibold text-amber-800">
-                              {member.vacationStartDate ? formatDateDDMMYYYY(member.vacationStartDate) : "Start not set"}
-                              {" — "}
-                              {member.vacationEndDate ? formatDateDDMMYYYY(member.vacationEndDate) : "Ongoing"}
+                    {/* Stored Vacation Periods Banner from Database */}
+                    {(memberVacationPeriods.length > 0 || member.status === MemberStatus.VACATION) && (
+                      <div className="mb-3 p-3 rounded-2xl bg-amber-50/90 border border-amber-200 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Calendar size={15} className="text-amber-600 shrink-0" />
+                            <span className="text-xs font-extrabold text-amber-950">
+                              Vacation Periods ({memberVacationPeriods.length})
                             </span>
                           </div>
+                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                            {vacationCount} Excused
+                          </span>
                         </div>
-                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
-                          {vacationCount} Excused
-                        </span>
+                        <div className="space-y-1">
+                          {memberVacationPeriods.map((vp) => (
+                            <div
+                              key={vp.id}
+                              className="text-[11px] font-semibold text-amber-900 bg-white/80 border border-amber-200/70 rounded-lg px-2.5 py-1 flex items-center justify-between gap-2"
+                            >
+                              <span>
+                                {formatDateDDMMYYYY(vp.startDate)} — {formatDateDDMMYYYY(vp.endDate)}
+                              </span>
+                              {vp.note && (
+                                <span className="text-[10px] text-amber-700 truncate max-w-[130px]">
+                                  {vp.note}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
 
@@ -4118,36 +4176,196 @@ const MembersList: React.FC<MembersListProps> = ({
       )}
 
 
-      {vacationMember && (
-        <ModalPortal onClose={() => setVacationMember(null)}>
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-sm max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95">
-            <h3 className="text-lg font-bold text-gray-800 text-center mb-2">
-              Manage Leave / Vacation
-            </h3>
-            <p className="text-gray-500 text-center text-sm mb-6">
-              Set an excused absence period for {vacationMember.name}. Their expected attendance will be paused during this time.
-            </p>
-            <div className="space-y-4 mb-6">
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Start Date</label>
-                <input type="date" className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3" value={vacationStart} onChange={e => setVacationStart(e.target.value)} />
+      {vacationMember && (() => {
+        const allPeriods = getMemberVacationPeriods(vacationMember);
+        const now = new Date();
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        const currentYearStr = String(now.getFullYear());
+        const periodsThisYear = allPeriods.filter(
+          (p) => p.startDate.startsWith(currentYearStr) || p.endDate.startsWith(currentYearStr),
+        );
+        const olderPeriods = allPeriods.filter(
+          (p) => !p.startDate.startsWith(currentYearStr) && !p.endDate.startsWith(currentYearStr),
+        );
+
+        const getPeriodStatus = (p: VacationPeriod) => {
+          if (todayStr >= p.startDate && todayStr <= p.endDate) {
+            return { label: "Active Now", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+          }
+          if (p.startDate > todayStr) {
+            return { label: "Upcoming", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" };
+          }
+          return { label: "Previous", cls: "bg-slate-100 text-slate-600 border-slate-200" };
+        };
+
+        return (
+          <ModalPortal
+            onClose={() => {
+              setVacationMember(null);
+              setVacationStart("");
+              setVacationEnd("");
+              setVacationNote("");
+            }}
+          >
+            <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 animate-in zoom-in-95 space-y-5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-900">
+                    Vacation and Excused Periods
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium mt-0.5">
+                    {formatMemberDisplayName(vacationMember)} — Add multiple date ranges; attendance is paused during each period.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVacationMember(null);
+                    setVacationStart("");
+                    setVacationEnd("");
+                    setVacationNote("");
+                  }}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">End Date</label>
-                <input type="date" className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3" value={vacationEnd} onChange={e => setVacationEnd(e.target.value)} />
+
+              {/* Add New Vacation Period */}
+              <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-3">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
+                  Add New Excused Period
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Start Date</label>
+                    <input
+                      type="date"
+                      className="w-full bg-white border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
+                      value={vacationStart}
+                      onChange={(e) => setVacationStart(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">End Date</label>
+                    <input
+                      type="date"
+                      className="w-full bg-white border border-slate-200 rounded-xl p-2.5 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
+                      value={vacationEnd}
+                      onChange={(e) => setVacationEnd(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Optional note (e.g. School Holiday, Family Travel)"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none"
+                  value={vacationNote}
+                  onChange={(e) => setVacationNote(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddVacationPeriod}
+                  disabled={!vacationStart || !vacationEnd}
+                  className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-bold text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-1.5"
+                >
+                  <Plus size={14} /> Add Vacation Period
+                </button>
               </div>
-            </div>
-            <div className="flex gap-3">
-              <button onClick={() => setVacationMember(null)} className="flex-1 py-3 bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 transition-colors">
-                Cancel
+
+              {/* Recorded Periods This Year (Active, Upcoming, Previous) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    {currentYearStr} Excused Periods ({periodsThisYear.length})
+                  </span>
+                </div>
+                {periodsThisYear.length === 0 ? (
+                  <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400 font-medium">
+                    No vacation periods recorded for {currentYearStr} yet.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                    {periodsThisYear.map((p) => {
+                      const st = getPeriodStatus(p);
+                      return (
+                        <div
+                          key={p.id}
+                          className="p-3 rounded-xl border border-slate-200/80 bg-white flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-extrabold text-slate-800">
+                                {formatDateDDMMYYYY(p.startDate)} — {formatDateDDMMYYYY(p.endDate)}
+                              </span>
+                              <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full border ${st.cls}`}>
+                                {st.label}
+                              </span>
+                            </div>
+                            {p.note && (
+                              <p className="text-[11px] text-slate-500 font-medium mt-0.5 truncate">
+                                {p.note}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveVacationPeriod(p.id)}
+                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0"
+                            title="Remove period"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {olderPeriods.length > 0 && (
+                  <div className="pt-2 space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                      Prior Years ({olderPeriods.length})
+                    </span>
+                    {olderPeriods.map((p) => (
+                      <div
+                        key={p.id}
+                        className="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs text-slate-600"
+                      >
+                        <span className="font-semibold">
+                          {formatDateDDMMYYYY(p.startDate)} — {formatDateDDMMYYYY(p.endDate)}
+                          {p.note ? ` (${p.note})` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveVacationPeriod(p.id)}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                          title="Remove period"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setVacationMember(null);
+                  setVacationStart("");
+                  setVacationEnd("");
+                  setVacationNote("");
+                }}
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors"
+              >
+                Done
               </button>
-              <button onClick={handleVacationSave} className="flex-1 py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-200">
-                Save
-              </button>
             </div>
-          </div>
-        </ModalPortal>
-      )}
+          </ModalPortal>
+        );
+      })()}
 
       {/* CONFIRMATION DIALOG - ARCHIVE */}
       {(memberToArchive || isBulkArchiveConfirming) && (

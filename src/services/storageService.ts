@@ -16,6 +16,8 @@ import {
   AppSettings,
   MemberStatus,
   MemberType,
+  VacationPeriod,
+  StatusAutomationConfig,
   isFnfCombined,
 } from "../types";
 import { DEFAULT_SETTINGS } from "../constants";
@@ -232,6 +234,218 @@ export interface ChildYearlyAttendanceSummary {
  * accounting for excused/vacation breaks (pausing excused absences while reporting both active
  * and raw totals as well as whether an excused break occurred).
  */
+export const DEFAULT_STATUS_AUTOMATION_CONFIG: StatusAutomationConfig = {
+  enabled: true,
+  firstTimerInitialStatus: "Not Active",
+  firstTimerToFnfCount: 2,
+  firstTimerMissedInconsistent: 5,
+  fnfActiveCount: 5,
+  fnfToMemberCount: 10,
+  memberMissedInconsistent: 8,
+  memberMissedNotActive: 15,
+};
+
+export const getEffectiveStatusAutomationConfig = (
+  settings?: AppSettings,
+): StatusAutomationConfig => ({
+  ...DEFAULT_STATUS_AUTOMATION_CONFIG,
+  ...(settings?.statusAutomation || {}),
+});
+
+/**
+ * Returns all normalized vacation periods for a member, seamlessly merging
+ * multi-period `vacationPeriods` with legacy `vacationStartDate`/`vacationEndDate`.
+ */
+export const getMemberVacationPeriods = (member: Member): VacationPeriod[] => {
+  const periods: VacationPeriod[] = Array.isArray(member.vacationPeriods)
+    ? member.vacationPeriods.filter((p) => p && p.startDate && p.endDate)
+    : [];
+
+  if (member.vacationStartDate && member.vacationEndDate) {
+    const alreadyPresent = periods.some(
+      (p) => p.startDate === member.vacationStartDate && p.endDate === member.vacationEndDate,
+    );
+    if (!alreadyPresent) {
+      periods.push({
+        id: `legacy-${member.vacationStartDate}-${member.vacationEndDate}`,
+        startDate: member.vacationStartDate,
+        endDate: member.vacationEndDate,
+      });
+    }
+  }
+
+  return periods.sort((a, b) => b.startDate.localeCompare(a.startDate));
+};
+
+export const isDateInMemberVacation = (member: Member, dateStr: string): boolean => {
+  if (!dateStr) return false;
+  const periods = getMemberVacationPeriods(member);
+  return periods.some((p) => dateStr >= p.startDate && dateStr <= p.endDate);
+};
+
+const listCalendarSundaysBetween = (startStr: string, endStr: string): string[] => {
+  if (!startStr || !endStr || startStr > endStr) return [];
+  const [sy, sm, sd] = startStr.split("-").map(Number);
+  const [ey, em, ed] = endStr.split("-").map(Number);
+  const start = new Date(sy, (sm || 1) - 1, sd || 1);
+  const end = new Date(ey, (em || 1) - 1, ed || 1);
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return [];
+
+  const cur = new Date(start);
+  const dayOffset = cur.getDay() === 0 ? 0 : 7 - cur.getDay();
+  cur.setDate(cur.getDate() + dayOffset);
+
+  const sundays: string[] = [];
+  while (cur <= end) {
+    const y = cur.getFullYear();
+    const m = String(cur.getMonth() + 1).padStart(2, "0");
+    const d = String(cur.getDate()).padStart(2, "0");
+    sundays.push(`${y}-${m}-${d}`);
+    cur.setDate(cur.getDate() + 7);
+  }
+  return sundays;
+};
+
+/**
+ * Evaluates automated role & status progression rules for all active children:
+ * - First Timer: starts Not Active -> 2nd attendance moves to FNF (Active); 5 missed Sundays -> Inconsistent.
+ * - FNF: 5 Sunday attendances -> Active; 10 attendances -> Member (Active); follows Member missed-Sunday rules.
+ * - Member: 8 missed Sundays -> Inconsistent; 15 missed Sundays -> Not Active (excluding vacation periods).
+ */
+export const evaluateChildStatusAutomation = (
+  members: Member[],
+  attendance: AttendanceRecord[],
+  settings?: AppSettings,
+): { members: Member[]; changedCount: number } => {
+  const cfg = getEffectiveStatusAutomationConfig(settings);
+  if (!cfg.enabled) return { members, changedCount: 0 };
+
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+  // Pre-index attended dates per member across all records
+  const attendedDatesByMember = new Map<string, Set<string>>();
+  const attendedSundayDatesByMember = new Map<string, Set<string>>();
+  (attendance || []).forEach((rec) => {
+    if (!rec.date || !Array.isArray(rec.presentMemberIds)) return;
+    const isSun = isSundayAttendance(rec);
+    rec.presentMemberIds.forEach((id) => {
+      if (!attendedDatesByMember.has(id)) attendedDatesByMember.set(id, new Set());
+      attendedDatesByMember.get(id)!.add(rec.date);
+      if (isSun) {
+        if (!attendedSundayDatesByMember.has(id)) attendedSundayDatesByMember.set(id, new Set());
+        attendedSundayDatesByMember.get(id)!.add(rec.date);
+      }
+    });
+  });
+
+  let changedCount = 0;
+
+  const updatedMembers = members.map((m) => {
+    if (isStaffOrTeacher(m)) return m;
+    if (m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED) return m;
+
+    const attendedAll = Array.from(attendedDatesByMember.get(m.id) || []).sort();
+    const attendedSundays = Array.from(attendedSundayDatesByMember.get(m.id) || []).sort();
+    const totalAttendedCount = attendedAll.length;
+    const totalSundayCount = attendedSundays.length;
+    const lastAttendedDate = attendedAll.length > 0 ? attendedAll[attendedAll.length - 1] : null;
+    const isCurrentlyOnVacation = isDateInMemberVacation(m, todayStr);
+
+    // Count unexcused missed Sundays strictly after lastAttendedDate (or joinedDate) up to today
+    let unexcusedMissedSundays = 0;
+    const anchorDate = lastAttendedDate || (m.joinedDate ? m.joinedDate.split("T")[0] : "");
+    if (anchorDate && anchorDate < todayStr) {
+      const [ay, am, ad] = anchorDate.split("-").map(Number);
+      const nextDay = new Date(ay, (am || 1) - 1, (ad || 1) + 1);
+      const nextDayStr = `${nextDay.getFullYear()}-${String(nextDay.getMonth() + 1).padStart(2, "0")}-${String(nextDay.getDate()).padStart(2, "0")}`;
+      const sundaysSince = listCalendarSundaysBetween(nextDayStr, todayStr);
+      unexcusedMissedSundays = sundaysSince.filter((sunStr) => !isDateInMemberVacation(m, sunStr)).length;
+    }
+
+    let nextType = m.type;
+    let nextStatus = m.status;
+    let nextActivation = m.lastActivationDate;
+
+    // 1. First Timer progression
+    const isVisitor = m.type === MemberType.VISITOR || (m.type as string) === "Visitor";
+    if (isVisitor) {
+      if (totalAttendedCount >= cfg.firstTimerToFnfCount) {
+        nextType = MemberType.FNF;
+        nextStatus = MemberStatus.ACTIVE;
+      } else if (totalAttendedCount >= 1) {
+        if (!isCurrentlyOnVacation && unexcusedMissedSundays >= cfg.firstTimerMissedInconsistent) {
+          nextStatus = MemberStatus.INCONSISTENT;
+        }
+      } else if (cfg.firstTimerInitialStatus === "Not Active") {
+        nextStatus = MemberStatus.NOT_ACTIVE;
+      }
+    }
+
+    // 2. FNF progression (including newly promoted from First Timer if threshold met)
+    const isFnf = nextType === MemberType.FNF || (nextType as string) === "FNF";
+    if (isFnf) {
+      if (totalAttendedCount >= cfg.fnfToMemberCount) {
+        nextType = MemberType.MEMBER;
+        nextStatus = MemberStatus.ACTIVE;
+        nextActivation = new Date().toISOString();
+      } else if (!isCurrentlyOnVacation) {
+        if (unexcusedMissedSundays >= cfg.memberMissedNotActive) {
+          nextStatus = MemberStatus.NOT_ACTIVE;
+        } else if (unexcusedMissedSundays >= cfg.memberMissedInconsistent) {
+          nextStatus = MemberStatus.INCONSISTENT;
+        } else if (totalSundayCount >= cfg.fnfActiveCount) {
+          nextStatus = MemberStatus.ACTIVE;
+        }
+      }
+    }
+
+    // 3. Member progression
+    const isRegularMember = nextType === MemberType.MEMBER || (nextType as string) === "Member";
+    if (isRegularMember && !isCurrentlyOnVacation) {
+      if (unexcusedMissedSundays >= cfg.memberMissedNotActive) {
+        nextStatus = MemberStatus.NOT_ACTIVE;
+      } else if (unexcusedMissedSundays >= cfg.memberMissedInconsistent) {
+        nextStatus = MemberStatus.INCONSISTENT;
+      } else if (totalAttendedCount > 0 && unexcusedMissedSundays === 0 && nextStatus !== MemberStatus.ACTIVE) {
+        nextStatus = MemberStatus.ACTIVE;
+        nextActivation = new Date().toISOString();
+      }
+    }
+
+    if (nextType !== m.type || nextStatus !== m.status) {
+      changedCount++;
+      return {
+        ...m,
+        previousType: nextType !== m.type ? m.type : m.previousType,
+        type: nextType,
+        status: nextStatus,
+        lastActivationDate: nextActivation,
+      };
+    }
+    return m;
+  });
+
+  return { members: updatedMembers, changedCount };
+};
+
+export const applyStatusAutomationRulesNow = async (): Promise<{ changedCount: number }> => {
+  const current = memoryCache || (await loadData());
+  const { members, changedCount } = evaluateChildStatusAutomation(
+    current.members,
+    current.attendance,
+    current.settings,
+  );
+  if (changedCount > 0) {
+    memoryCache = { ...current, members };
+    saveLocalCache(memoryCache);
+    notifySubscribers(memoryCache);
+    pendingUpdates = { ...pendingUpdates, members };
+    await flushPendingWrites();
+  }
+  return { changedCount };
+};
+
 export const computeChildYearlyAttendance = (
   member: Member,
   attendance: AttendanceRecord[],
@@ -302,9 +516,8 @@ export const computeChildYearlyAttendance = (
     (r.presentMemberIds || []).includes(member.id)
   );
 
-  const hasVacationConfigured = Boolean(
-    member.vacationStartDate && member.vacationEndDate
-  );
+  const vacationPeriods = getMemberVacationPeriods(member);
+  const hasVacationConfigured = vacationPeriods.length > 0;
 
   // If the child has not yet been recorded present in any session this year,
   // they have no first attendance record for the year yet.
@@ -333,18 +546,39 @@ export const computeChildYearlyAttendance = (
 
   // Anchor strictly at the child's first attendance record of the year
   const firstRecordDateStr = attendedInYear[0].date;
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const rangeEndStr = year === now.getFullYear() ? (todayStr < yearEndStr ? todayStr : yearEndStr) : yearEndStr;
 
-  const allRecordsSinceFirst = allYearChurchRecords.filter(
-    (r) => r.date >= firstRecordDateStr
+  // Build complete timeline of EVERY calendar Sunday from firstRecordDateStr through rangeEndStr
+  // so months with 4 or 5 Sundays always show exact Present/Absent/Vacation counts (e.g. 0/5)
+  const timelineByDate = new Map<string, AttendanceRecord>();
+  allYearChurchRecords
+    .filter((r) => r.date >= firstRecordDateStr && r.date <= rangeEndStr)
+    .forEach((r) => timelineByDate.set(r.date, r));
+
+  const allCalendarSundays = listCalendarSundaysBetween(firstRecordDateStr, rangeEndStr);
+  allCalendarSundays.forEach((sunStr) => {
+    if (!timelineByDate.has(sunStr)) {
+      timelineByDate.set(sunStr, {
+        id: `calendar_${sunStr}_${getMemberChurchOnDate(sunStr) || member.assignedChurch || "CM"}`,
+        date: sunStr,
+        churchId: getMemberChurchOnDate(sunStr) || member.assignedChurch || "CM",
+        branchId: member.branchId,
+        presentMemberIds: [],
+        attendanceType: "SUNDAY",
+      });
+    }
+  });
+
+  const allRecordsSinceFirst = Array.from(timelineByDate.values()).sort((a, b) =>
+    a.date.localeCompare(b.date),
   );
-
-  const vStartStr = member.vacationStartDate || "";
-  const vEndStr = member.vacationEndDate || "";
 
   const isExcusedSession = (r: AttendanceRecord): boolean => {
     if (!hasVacationConfigured) return false;
     if ((r.presentMemberIds || []).includes(member.id)) return false;
-    return r.date >= vStartStr && r.date <= vEndStr;
+    return isDateInMemberVacation(member, r.date);
   };
 
   const excusedRecords = allRecordsSinceFirst.filter(isExcusedSession);
@@ -1092,8 +1326,14 @@ export const addMember = async (member: Member) => {
   const current = memoryCache || (await loadData());
   const shouldCombine = isFnfCombined(current.settings);
   const isVisitor = (member.type as string) === "Visitor" || (member.type as any) === MemberType.VISITOR;
+  const statusAutoCfg = getEffectiveStatusAutomationConfig(current.settings);
+  const initialStatus =
+    isVisitor && statusAutoCfg.enabled && statusAutoCfg.firstTimerInitialStatus === "Not Active"
+      ? MemberStatus.NOT_ACTIVE
+      : member.status;
   const normalizedMember: Member = {
     ...member,
+    status: initialStatus,
     joinedDate: member.joinedDate || new Date().toISOString(),
     addedAt: member.addedAt || Date.now(),
     type: shouldCombine && isVisitor ? MemberType.FNF : member.type,
@@ -1297,8 +1537,14 @@ export const saveAttendance = async (id: string, records: AttendanceRecord[]) =>
 
   // Automatically promote any First Timer (Visitor) recorded for their 2nd+ attendance to FNF
   const promoRes = autoPromoteSecondTimeVisitors(current.members, sanitizedAtt);
-  let updatedMembers = promoRes.members;
-  const sanitizedMembers: Member[] = JSON.parse(JSON.stringify(updatedMembers));
+  // Enforce full Status & Role Automation rules (First Timer, FNF, Member, Vacation protection)
+  const autoStatusRes = evaluateChildStatusAutomation(
+    promoRes.members,
+    sanitizedAtt,
+    current.settings,
+  );
+  const membersChanged = promoRes.promotedCount > 0 || autoStatusRes.changedCount > 0;
+  const sanitizedMembers: Member[] = JSON.parse(JSON.stringify(autoStatusRes.members));
 
   memoryCache = {
     ...current,
@@ -1310,7 +1556,7 @@ export const saveAttendance = async (id: string, records: AttendanceRecord[]) =>
   pendingUpdates = {
     ...pendingUpdates,
     attendance: sanitizedAtt,
-    ...(promoRes.promotedCount > 0 ? { members: sanitizedMembers } : {}),
+    ...(membersChanged ? { members: sanitizedMembers } : {}),
   };
   await flushPendingWrites();
 

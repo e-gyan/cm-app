@@ -16,16 +16,27 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.15.0";
-export const APP_RELEASE_NAME = "Enterprise PII Protection, Security Rules, and API Hardening";
-export const APP_BUILD_DATE = "2026-12-09";
+export const APP_VERSION = "1.16.0";
+export const APP_RELEASE_NAME = "Calendar-Sunday History, Multi-Period Vacations, and Automated Status Rules";
+export const APP_BUILD_DATE = "2026-12-12";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.16.0",
+    date: "2026-12-12",
+    title: "Calendar-Sunday History, Multi-Period Vacations, and Automated Status Rules",
+    badge: "Current Release",
+    changes: [
+      "Upgraded Attendance History to enumerate every calendar Sunday per month since a child's first recorded attendance (showing exact Present, Absent such as 0/5, and Vacation counts with accurate yearly totals).",
+      "Upgraded the Vacation manager to support multiple excused date ranges per child with optional notes and full yearly history (Active Now, Upcoming, Previous) shown in both the Vacation modal and Attendance History.",
+      "Added automated Status and Role Progression Rules (First Timer Not Active -> 2nd attendance FNF Active or 5 missed Sundays Inconsistent; FNF 5 Sundays Active and 10 attendances Member Active; Member/FNF 8 missed Sundays Inconsistent and 15 missed Sundays Not Active excluding vacation periods) with a comprehensive Settings policy panel and Apply Rules Now trigger.",
+    ],
+  },
   {
     version: "1.15.0",
     date: "2026-12-09",
     title: "Enterprise PII Protection, Security Rules, and API Hardening",
-    badge: "Current Release",
+    badge: "Previous Release",
     changes: [
       "Phase 1 PII Hygiene: Added complete local PII cache purge on logout, 30-minute shared-device inactivity auto-lock, portrait erasure from Firebase Storage and Firestore on permanent member deletion, passcode stripping from browser storage, PII-free cloud inspection, constant-time passcode verification, and safe CSV export defaults omitting raw addresses and GPS.",
       "Phase 2 Backend Hardening: Added sliding-window rate limiters for API, AI, and Auth routes, strict same-origin/CORS guard, OWASP HTTP security headers (HSTS, Referrer-Policy, Permissions-Policy, no-store API caching), automatic server-side Zero-PII scrubbing before Gemini AI calls, and HMAC-signed HttpOnly session cookie endpoints.",
