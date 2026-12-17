@@ -1477,7 +1477,6 @@ const Settings: React.FC<SettingsProps> = ({
             { value: "ANALYTICS", label: "Analytics" },
             { value: "FINANCES", label: "Finances" },
             { value: "EXPORT", label: "Reports" },
-            { value: "SETTINGS", label: "Settings" },
           ];
 
           const roleOptions: Array<{ id: string; label: string }> = [
@@ -1653,7 +1652,7 @@ const Settings: React.FC<SettingsProps> = ({
                       Church Direct Access Links
                     </h4>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Create constant per-church links to any component. User role permissions are always enforced on open.
+                      Share constant per-church links that open only the allowed component without login credentials. Pause or delete anytime.
                     </p>
                   </div>
                 </div>
@@ -1731,7 +1730,21 @@ const Settings: React.FC<SettingsProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Constant Slug</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-[11px] font-bold text-slate-600">Constant Slug</label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rand = Math.random().toString(36).slice(2, 8);
+                            setLinkSlug(
+                              sanitizeSlug(`${linkChurch}-${linkTargetView.slice(0, 3)}-${rand}`),
+                            );
+                          }}
+                          className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800"
+                        >
+                          Randomize
+                        </button>
+                      </div>
                       <input
                         type="text"
                         value={linkSlug}
@@ -1742,10 +1755,10 @@ const Settings: React.FC<SettingsProps> = ({
                     </div>
                   </div>
 
-                  {/* Permitted User Roles */}
+                  {/* Effective Role Level for Link */}
                   <div>
                     <div className="text-[11px] font-bold text-slate-600 mb-1.5">
-                      Permitted Roles (still bounded by each user's access rights)
+                      Link Role Scope (applied inside the locked component without login)
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {roleOptions.map((r) => {

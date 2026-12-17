@@ -1060,112 +1060,58 @@ const App: React.FC = () => {
     return list;
   }, [currentUser, showDashboard, showAttendance, showMembers, showAnalytics, showOutreach, showFinances, showReports, showSettings]);
 
-  // Extract constant shareable church link slug from URL (?link=<slug> or /l/<slug>)
-  const [pendingShareSlug, setPendingShareSlug] = useState<string | null>(() => {
+  // Direct credential-free shareable church link (?link=<slug> or /l/<slug>)
+  const directLinkSlug = useMemo<string | null>(() => {
     if (typeof window === "undefined") return null;
     try {
       const params = new URLSearchParams(window.location.search);
       const fromQuery = params.get("link")?.trim();
-      if (fromQuery) {
-        sessionStorage.setItem("cm_pending_share_link", fromQuery);
-        return fromQuery;
-      }
+      if (fromQuery) return fromQuery;
       const pathMatch = /^\/l\/([a-zA-Z0-9_-]+)\/?$/.exec(window.location.pathname);
-      if (pathMatch?.[1]) {
-        sessionStorage.setItem("cm_pending_share_link", pathMatch[1]);
-        return pathMatch[1];
-      }
-      return sessionStorage.getItem("cm_pending_share_link");
+      if (pathMatch?.[1]) return pathMatch[1];
+      return null;
     } catch {
       return null;
     }
-  });
+  }, []);
 
-  const pendingShareLinkObj = useMemo<ShareableComponentLink | undefined>(() => {
-    if (!pendingShareSlug) return undefined;
+  const [isResolvingDirectLink, setIsResolvingDirectLink] = useState<boolean>(
+    () => Boolean(directLinkSlug),
+  );
+
+  const matchedDirectLink = useMemo<ShareableComponentLink | undefined>(() => {
+    if (!directLinkSlug) return undefined;
     return (data.settings?.shareLinks || []).find(
-      (l) => l.slug.toLowerCase() === pendingShareSlug.toLowerCase(),
+      (l) => l.slug.toLowerCase() === directLinkSlug.toLowerCase(),
     );
-  }, [pendingShareSlug, data.settings?.shareLinks]);
+  }, [directLinkSlug, data.settings?.shareLinks]);
 
-  const appliedShareSlugRef = React.useRef<string | null>(null);
-
+  // On fresh devices opening a direct link, fetch live Firestore settings before resolving
   useEffect(() => {
-    if (!currentUser || !pendingShareSlug) return;
-    if (appliedShareSlugRef.current === `${currentUser.id}::${pendingShareSlug}`) return;
-
-    const links = data.settings?.shareLinks || [];
-    const matched = links.find(
-      (l) => l.slug.toLowerCase() === pendingShareSlug.toLowerCase(),
-    );
-
-    // Wait briefly if settings haven't loaded shareLinks yet
-    if (!matched) {
+    if (!directLinkSlug) {
+      setIsResolvingDirectLink(false);
       return;
     }
-
-    appliedShareSlugRef.current = `${currentUser.id}::${pendingShareSlug}`;
-    try {
-      sessionStorage.removeItem("cm_pending_share_link");
-    } catch {
-      // ignore
-    }
-
-    if (!matched.isActive) {
-      triggerMobileFriendlyAlert("Share Link Paused", `"${matched.label}" is currently disabled by an administrator.`);
+    if (matchedDirectLink) {
+      setIsResolvingDirectLink(false);
       return;
     }
-
-    const viewMap: Record<ShareableComponentLink["targetView"], View> = {
-      DASHBOARD: View.DASHBOARD,
-      ATTENDANCE: View.ATTENDANCE,
-      MEMBERS: View.MEMBERS,
-      OUTREACH: View.OUTREACH,
-      ANALYTICS: View.ANALYTICS,
-      FINANCES: View.FINANCES,
-      EXPORT: View.EXPORT,
-      SETTINGS: View.SETTINGS,
+    let cancelled = false;
+    setIsResolvingDirectLink(true);
+    loadData(true)
+      .then((fresh) => {
+        if (!cancelled && fresh) {
+          setData(fresh);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsResolvingDirectLink(false);
+      });
+    return () => {
+      cancelled = true;
     };
-    const targetView = viewMap[matched.targetView] || View.ATTENDANCE;
-    const userRole = currentUser.role || "NONE";
-    const roleAllowedByLink =
-      isSuperAdminUser ||
-      !matched.allowedRoles ||
-      matched.allowedRoles.length === 0 ||
-      matched.allowedRoles.includes(userRole);
-    const roleHasComponentRight = allowedViews.includes(targetView);
-
-    if (!roleAllowedByLink || !roleHasComponentRight) {
-      triggerMobileFriendlyAlert(
-        "Access Restricted",
-        `Your current role does not have permission to open "${matched.label}".`,
-      );
-      return;
-    }
-
-    // Apply church and optional branch scope
-    if (matched.church) {
-      setActiveChurch(matched.church as Church);
-    }
-    if (matched.branchId) {
-      setActiveBranchId(matched.branchId);
-    }
-    setActiveSuiteApp("cm-app");
-    setCurrentView(targetView);
-    setPendingShareSlug(null);
-
-    triggerMobileFriendlyAlert(
-      matched.label,
-      `Opened ${matched.church === "CM" ? "All Churches" : `${matched.church} Church`} — ${targetView}.`,
-    );
-  }, [
-    currentUser,
-    pendingShareSlug,
-    data.settings?.shareLinks,
-    allowedViews,
-    isSuperAdminUser,
-    triggerMobileFriendlyAlert,
-  ]);
+  }, [directLinkSlug, matchedDirectLink]);
 
   useEffect(() => {
     if (currentUser && allowedViews.length > 0 && !allowedViews.includes(currentView)) {
@@ -1189,13 +1135,198 @@ const App: React.FC = () => {
     );
   }
 
-  if (!currentUser) {
+  // Credential-free locked Direct Access Link View (?link=<slug> or /l/<slug>)
+  if (directLinkSlug) {
+    if (isResolvingDirectLink) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 flex-col gap-5 p-6">
+          <AppLogoSlot size={56} />
+          <div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+          <p className="text-sm font-semibold text-slate-500">
+            Opening direct church link...
+          </p>
+        </div>
+      );
+    }
+
+    // Reject missing, paused, or sensitive Settings targets
+    if (!matchedDirectLink || !matchedDirectLink.isActive || matchedDirectLink.targetView === "SETTINGS") {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+          <div className="bg-white rounded-3xl shadow-xl border border-slate-200 max-w-md w-full p-8 text-center space-y-4">
+            <div className="mx-auto w-14 h-14 flex items-center justify-center">
+              <AppLogoSlot size={56} />
+            </div>
+            <h2 className="text-xl font-extrabold text-slate-900">
+              {matchedDirectLink && !matchedDirectLink.isActive
+                ? "Direct Link Paused"
+                : "Direct Link Unavailable"}
+            </h2>
+            <p className="text-sm text-slate-500 leading-relaxed">
+              {matchedDirectLink && !matchedDirectLink.isActive
+                ? `"${matchedDirectLink.label}" is currently paused by an administrator.`
+                : "This church access link is no longer active or does not exist."}
+            </p>
+            <a
+              href="/"
+              className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition-colors"
+            >
+              Go to Sign In
+            </a>
+          </div>
+        </div>
+      );
+    }
+
+    const lockedChurch = (matchedDirectLink.church || "UJ") as Church;
+    const lockedBranchId = matchedDirectLink.branchId || "ALL";
+    const safeLinkRole =
+      matchedDirectLink.allowedRoles?.find((r) => r !== "SUPER_ADMIN") || "TEACHER";
+    const directLinkUser: Member = {
+      id: `direct-link-${matchedDirectLink.id}`,
+      name: matchedDirectLink.label,
+      type: MemberType.TEACHER,
+      status: MemberStatus.ACTIVE,
+      role: safeLinkRole,
+      assignedChurch: lockedChurch,
+      branchId: matchedDirectLink.branchId || "",
+    };
+
+    const renderLockedDirectComponent = () => {
+      switch (matchedDirectLink.targetView) {
+        case "ATTENDANCE":
+          return (
+            <AttendanceTaker
+              data={data}
+              onUpdate={refreshData}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+        case "MEMBERS":
+          return (
+            <MembersList
+              data={data}
+              onUpdate={refreshData}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+        case "OUTREACH":
+          return (
+            <OutreachHub
+              data={data}
+              onUpdate={refreshData}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+        case "DASHBOARD":
+          return (
+            <Dashboard
+              data={data}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+        case "ANALYTICS":
+          return (
+            <AnalyticsHub
+              data={data}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+        case "FINANCES":
+          return (
+            <Finances
+              data={data}
+              onUpdate={refreshData}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+        case "EXPORT":
+          return (
+            <ReportExport
+              data={data}
+              onUpdate={refreshData}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+        default:
+          return (
+            <AttendanceTaker
+              data={data}
+              onUpdate={refreshData}
+              activeChurch={lockedChurch}
+              currentUser={directLinkUser}
+              activeBranchId={lockedBranchId}
+            />
+          );
+      }
+    };
+
     return (
-      <Login
-        onLogin={handleLogin}
-        pendingLinkLabel={pendingShareLinkObj?.isActive ? pendingShareLinkObj.label : undefined}
-      />
+      <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 font-sans">
+        {/* Minimalist Locked Component Header */}
+        <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl overflow-hidden shrink-0 shadow-sm">
+              <AppLogoSlot size={36} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="font-extrabold text-sm sm:text-base text-slate-900 truncate">
+                  {matchedDirectLink.label}
+                </h1>
+                <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-extrabold uppercase shrink-0">
+                  {lockedChurch === "CM" ? "All Churches" : `${lockedChurch} Church`}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 font-medium truncate">
+                Direct Access Mode · {syncStatus || "Ready"}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCloudSync}
+              disabled={isSyncing}
+              className="p-2 rounded-xl border border-slate-200 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+              title="Sync Now"
+            >
+              <RefreshCw size={16} className={isSyncing ? "animate-spin text-indigo-600" : ""} />
+            </button>
+            <a
+              href="/"
+              className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors"
+            >
+              Full App
+            </a>
+          </div>
+        </header>
+
+        {/* Locked Single Component Canvas */}
+        <main className="flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6">
+          {renderLockedDirectComponent()}
+        </main>
+      </div>
     );
+  }
+
+  if (!currentUser) {
+    return <Login onLogin={handleLogin} />;
   }
 
   const NavItem = ({

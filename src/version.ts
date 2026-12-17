@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.18.0";
-export const APP_RELEASE_NAME = "Minimalist Brand Identity, Abstract Login, and Church Direct Links";
+export const APP_VERSION = "1.18.1";
+export const APP_RELEASE_NAME = "Credential-Free Locked Church Direct Links";
 export const APP_BUILD_DATE = "2026-12-17";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.18.1",
+    date: "2026-12-17",
+    title: "Credential-Free Locked Church Direct Links",
+    badge: "Current Release",
+    changes: [
+      "Updated Church Direct Access Links (`/?link=<slug>`) to open directly into the single allowed component for the configured church without asking for login credentials.",
+      "Locked Direct Link sessions to a standalone single-component shell (hiding sidebar, navigation, church switcher, and other modules), blocking Settings links, and adding instant pause/revoke and slug randomization in Settings.",
+    ],
+  },
+  {
     version: "1.18.0",
     date: "2026-12-17",
     title: "Minimalist Brand Identity, Abstract Login, and Church Direct Links",
-    badge: "Current Release",
     changes: [
       "Redesigned the application logo as an artistic minimalist sanctuary arch and shepherd embrace mark and applied it across PWA icons, favicon, Login, Desktop Sidebar, and Mobile Header.",
       "Replaced the Login screen background with an abstract purpose-driven SVG composition featuring sanctuary arches, ascending growth curves, and warm guiding light.",
