@@ -137,6 +137,104 @@ export const uploadMemberPhoto = async (memberId: string, dataUrl: string): Prom
   }
 };
 
+export const uploadMemberOriginalPhoto = async (
+  memberId: string,
+  originalDataUrl: string,
+): Promise<string> => {
+  if (!memberId || !originalDataUrl) return "";
+
+  // 1. Try Firebase Cloud Storage under members/originals/{memberId}.jpg
+  if (firebaseConfig.storageBucket) {
+    try {
+      const fileRef = storageRef(storage, `members/originals/${memberId}.jpg`);
+      const contentType = originalDataUrl.startsWith("data:image/png")
+        ? "image/png"
+        : originalDataUrl.startsWith("data:image/webp")
+          ? "image/webp"
+          : "image/jpeg";
+
+      const uploadPromise = (async () => {
+        await uploadString(fileRef, originalDataUrl, "data_url", { contentType });
+        return await getDownloadURL(fileRef);
+      })();
+
+      const timeoutPromise = new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new Error("Original photo storage upload timed out")), 3500),
+      );
+
+      return await Promise.race([uploadPromise, timeoutPromise]);
+    } catch (storageError) {
+      console.warn("Original photo Storage upload fallback to Firestore:", storageError);
+    }
+  }
+
+  // 2. Fallback: isolated memberPhotos/{memberId}_orig document (under 480 KB safe limit)
+  if (originalDataUrl.length <= 480_000) {
+    try {
+      const origKey = `${memberId}_orig`;
+      const photoDocRef = doc(db, "memberPhotos", origKey);
+      const firestorePromise = setDoc(
+        photoDocRef,
+        {
+          memberId: origKey,
+          photoDataUrl: originalDataUrl,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true },
+      );
+
+      await Promise.race([
+        firestorePromise,
+        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+      ]);
+      return originalDataUrl;
+    } catch (firestoreError) {
+      console.warn("Could not store original photo in fallback collection:", firestoreError);
+    }
+  }
+
+  return "";
+};
+
+export const getMemberStoredPhotoForDrive = async (
+  memberId: string,
+  originalPhotoUrl?: string,
+  photoUrl?: string,
+): Promise<string | null> => {
+  // 1. Prefer explicit originalPhotoUrl if already a data URL or accessible URL
+  if (originalPhotoUrl) return originalPhotoUrl;
+
+  // 2. Check Firestore fallback original photo doc
+  try {
+    const origSnap = await getDoc(doc(db, "memberPhotos", `${memberId}_orig`));
+    if (origSnap.exists()) {
+      const d = origSnap.data();
+      if (typeof d?.photoDataUrl === "string" && d.photoDataUrl.startsWith("data:image/")) {
+        return d.photoDataUrl;
+      }
+    }
+  } catch {
+    // Ignore and continue fallback chain
+  }
+
+  // 3. Fallback to member's existing DB portrait photoUrl or memberPhotos/{memberId}
+  if (photoUrl) return photoUrl;
+
+  try {
+    const snap = await getDoc(doc(db, "memberPhotos", memberId));
+    if (snap.exists()) {
+      const d = snap.data();
+      if (typeof d?.photoDataUrl === "string" && d.photoDataUrl.startsWith("data:image/")) {
+        return d.photoDataUrl;
+      }
+    }
+  } catch {
+    // Ignore
+  }
+
+  return null;
+};
+
 export const deleteMemberPhoto = async (memberId: string): Promise<void> => {
   if (!memberId) return;
   if (firebaseConfig.storageBucket) {
@@ -146,12 +244,24 @@ export const deleteMemberPhoto = async (memberId: string): Promise<void> => {
     } catch {
       // Ignore if object does not exist in Storage
     }
+    try {
+      const origRef = storageRef(storage, `members/originals/${memberId}.jpg`);
+      await deleteObject(origRef);
+    } catch {
+      // Ignore if original does not exist in Storage
+    }
   }
   try {
     const photoDocRef = doc(db, "memberPhotos", memberId);
     await deleteDoc(photoDocRef);
   } catch {
     // Ignore if fallback doc does not exist
+  }
+  try {
+    const origDocRef = doc(db, "memberPhotos", `${memberId}_orig`);
+    await deleteDoc(origDocRef);
+  } catch {
+    // Ignore if fallback original doc does not exist
   }
 };
 

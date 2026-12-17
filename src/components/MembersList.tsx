@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   AppData,
@@ -67,7 +67,8 @@ import {
   getMemberVacationPeriods,
   isDateInMemberVacation,
 } from "../services/storageService";
-import { uploadMemberPhoto } from "../services/firebase";
+import { uploadMemberPhoto, uploadMemberOriginalPhoto } from "../services/firebase";
+import { archiveMemberPhotoToDrive } from "../services/driveArchiveClient";
 import { sanitizeInput } from "../services/securityService";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import {
@@ -367,13 +368,22 @@ const MembersList: React.FC<MembersListProps> = ({
   const [vacationStart, setVacationStart] = useState("");
   const [vacationEnd, setVacationEnd] = useState("");
   const [vacationNote, setVacationNote] = useState("");
+  const pendingOriginalPhotoRef = useRef<string | undefined>(undefined);
 
-  const handleSavePhotoStudio = async (dataUrl: string) => {
+  const handleSavePhotoStudio = async (dataUrl: string, originalDataUrl?: string) => {
     try {
       const targetId = editingId || `temp-${Date.now()}`;
+      const driveCfg = data.settings?.drivePhotoArchive;
+      const shouldAutoArchiveDrive =
+        driveCfg?.enabled !== false && driveCfg?.autoSyncOnCapture !== false;
 
       // 1. Immediately apply the 256x256 WebP portrait to form state (0ms latency)
       setFormData((prev) => ({ ...prev, photoUrl: dataUrl }));
+
+      if (!editingId) {
+        // Stash EXIF-stripped original photo until the new member record is created
+        pendingOriginalPhotoRef.current = originalDataUrl || dataUrl;
+      }
 
       // 2. If editing an existing member, persist immediately so the change is locked in
       if (editingId) {
@@ -384,11 +394,13 @@ const MembersList: React.FC<MembersListProps> = ({
 
       setToastMessage({
         title: "Portrait Saved",
-        message: "Studio portrait applied to record.",
+        message: originalDataUrl
+          ? "Studio portrait and original photo queued for DB and Drive."
+          : "Studio portrait applied to record.",
       });
       setTimeout(() => setToastMessage(null), 4000);
 
-      // 3. Asynchronously upload to cloud storage in the background (non-blocking)
+      // 3. Asynchronously upload studio portrait to cloud storage in the background (non-blocking)
       uploadMemberPhoto(targetId, dataUrl)
         .then((uploadedUrl) => {
           if (uploadedUrl && uploadedUrl !== dataUrl) {
@@ -401,6 +413,44 @@ const MembersList: React.FC<MembersListProps> = ({
         .catch((err) => {
           console.warn("Background photo sync notice:", err);
         });
+
+      // 4. For existing members, also store the EXIF-stripped original photo in DB and archive to Google Drive
+      if (editingId && originalDataUrl) {
+        uploadMemberOriginalPhoto(editingId, originalDataUrl)
+          .then((origUrl) => {
+            if (origUrl) {
+              updateMember(editingId, { originalPhotoUrl: origUrl }).catch(console.error);
+            }
+          })
+          .catch((err) => {
+            console.warn("Background original photo DB sync notice:", err);
+          });
+
+        if (shouldAutoArchiveDrive) {
+          const existingMember = data.members.find((m) => m.id === editingId);
+          archiveMemberPhotoToDrive({
+            memberId: editingId,
+            memberName: (formData.name || existingMember?.name || "Member").trim(),
+            type: (formData.type || existingMember?.type) as string,
+            role: (formData.role || existingMember?.role) as string,
+            assignedChurch: (formData.assignedChurch || existingMember?.assignedChurch) as string,
+            imageDataUrl: originalDataUrl,
+            pseudonymizeFilename: Boolean(driveCfg?.pseudonymizeFilenames),
+            preserveExistingOnly: false,
+          })
+            .then((res) => {
+              if (res.ok && res.fileId) {
+                updateMember(editingId, {
+                  drivePhotoFileId: res.fileId,
+                  drivePhotoSyncedAt: new Date().toISOString(),
+                }).catch(console.error);
+              }
+            })
+            .catch(() => {
+              // Non-blocking: DB remains primary store if Drive is offline or unconfigured
+            });
+        }
+      }
     } catch (err) {
       console.error("Failed to save portrait:", err);
     }
@@ -750,10 +800,44 @@ const MembersList: React.FC<MembersListProps> = ({
       }
 
       const linkedIdsToSync = [...linkedHouseholdIds];
+      const capturedOriginalForNewMember = pendingOriginalPhotoRef.current;
+      pendingOriginalPhotoRef.current = undefined;
       setIsCreateModalOpen(false);
       setEditingId(null);
       try {
         await addMember(newMember);
+        if (capturedOriginalForNewMember) {
+          uploadMemberOriginalPhoto(newMember.id, capturedOriginalForNewMember)
+            .then((origUrl) => {
+              if (origUrl) {
+                updateMember(newMember.id, { originalPhotoUrl: origUrl }).catch(console.error);
+              }
+            })
+            .catch(() => {});
+
+          const driveCfg = data.settings?.drivePhotoArchive;
+          if (driveCfg?.enabled !== false && driveCfg?.autoSyncOnCapture !== false) {
+            archiveMemberPhotoToDrive({
+              memberId: newMember.id,
+              memberName: newMember.name,
+              type: newMember.type,
+              role: newMember.role,
+              assignedChurch: newMember.assignedChurch,
+              imageDataUrl: capturedOriginalForNewMember,
+              pseudonymizeFilename: Boolean(driveCfg?.pseudonymizeFilenames),
+              preserveExistingOnly: false,
+            })
+              .then((res) => {
+                if (res.ok && res.fileId) {
+                  updateMember(newMember.id, {
+                    drivePhotoFileId: res.fileId,
+                    drivePhotoSyncedAt: new Date().toISOString(),
+                  }).catch(console.error);
+                }
+              })
+              .catch(() => {});
+          }
+        }
         if (sharedHouseholdId && linkedIdsToSync.length > 0) {
           for (const lid of linkedIdsToSync) {
             const sib = data.members.find((mm) => mm.id === lid);

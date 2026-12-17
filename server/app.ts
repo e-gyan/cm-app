@@ -10,7 +10,7 @@ export async function createApp() {
   // Basic security and request parsing
   app.disable("x-powered-by");
   app.use(securityHeaders);
-  app.use(express.json({ limit: "5mb" }));
+  app.use(express.json({ limit: "6mb" }));
 
   // Mount backend API router
   app.use("/api", apiRouter);

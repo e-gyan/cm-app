@@ -29,10 +29,24 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(webp|jpeg|png)');
     }
 
+    function isValidOriginalUpload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 4 * 1024 * 1024
+        && request.resource.contentType.matches('image/(webp|jpeg|png)');
+    }
+
     // Member portraits: authenticated ministry staff only; strict image type & 2 MB cap
     match /members/photos/{fileName} {
       allow read: if hasMinistryRole();
       allow create, update: if hasMinistryRole() && isValidPortraitUpload();
+      allow delete: if hasMinistryRole();
+    }
+
+    // Original member photos (EXIF-stripped): authenticated ministry staff only; strict image type & 4 MB cap
+    match /members/originals/{fileName} {
+      allow read: if hasMinistryRole();
+      allow create, update: if hasMinistryRole() && isValidOriginalUpload();
       allow delete: if hasMinistryRole();
     }
 

@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.16.1";
-export const APP_RELEASE_NAME = "Mobile-Fitted Notification Alerts";
-export const APP_BUILD_DATE = "2026-12-12";
+export const APP_VERSION = "1.17.0";
+export const APP_RELEASE_NAME = "Dynamic Builder Church Birthdays and Secure Drive Photo Archive";
+export const APP_BUILD_DATE = "2026-12-17";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.17.0",
+    date: "2026-12-17",
+    title: "Dynamic Builder Church Birthdays and Secure Drive Photo Archive",
+    badge: "Current Release",
+    changes: [
+      "Structured Dynamic Builder Birthdays for both shepherds and children per selected date period, grouped cleanly by church with full name and formatted birthdate.",
+      "Preserved EXIF-stripped original Photo Studio captures in both the database (Cloud Storage and Firestore fallback) and Google Drive under Drive\\church-related\\Church Attendance App Pictures\\ (Shepherds\\ and Children\\{I|K|LJ|UJ}\\).",
+      "Added non-destructive DB-to-Drive photo sync and PII-minimized filename controls in Settings with authenticated session verification, magic-byte validation, private-only Drive writes, and zero-PII server logging.",
+    ],
+  },
   {
     version: "1.16.1",
     date: "2026-12-12",
     title: "Mobile-Fitted Notification Alerts",
-    badge: "Current Release",
     changes: [
       "Refactored the Notification Bell dropdown on mobile into a full-width inset panel with tap-outside backdrop, safe-area top positioning, close button, and always-visible mark-as-read action.",
       "Fixed foreground mobile and offline alert toasts and People Hub status toasts to fit narrow mobile viewports cleanly without horizontal clipping or animation transform offset.",

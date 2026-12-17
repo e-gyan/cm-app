@@ -127,6 +127,9 @@ export interface Member {
   householdId?: string;
   householdName?: string;
   photoUrl?: string;
+  originalPhotoUrl?: string;
+  drivePhotoFileId?: string;
+  drivePhotoSyncedAt?: string;
 }
 
 export interface Notification {
@@ -231,6 +234,12 @@ export interface StatusAutomationConfig {
   memberMissedNotActive: number;
 }
 
+export interface DrivePhotoArchiveConfig {
+  enabled: boolean;
+  autoSyncOnCapture: boolean;
+  pseudonymizeFilenames: boolean;
+}
+
 export interface AppSettings {
   organization?: AppOrganization;
   churches?: any;
@@ -247,6 +256,7 @@ export interface AppSettings {
   autoGeneratePrayerWall?: boolean;
   statusAutomation?: StatusAutomationConfig;
   notificationConfig?: NotificationAlertConfig;
+  drivePhotoArchive?: DrivePhotoArchiveConfig;
 }
 
 export interface AttendanceRecord {

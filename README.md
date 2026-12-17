@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.16.1-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Multi--Vacation%20%2B%20Status%20Automation-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.17.0-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Drive%20Photo%20Archive%20%2B%20Church%20Birthdays-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 
@@ -139,7 +139,8 @@ The platform follows **Semantic Versioning (`MAJOR.MINOR.PATCH`)** in [`src/vers
 
 - **Client PII Hygiene**: Purges all cached member PII (`localStorage`, `sessionStorage`, offline queue, and in-memory state) on logout and after 30 minutes of inactivity on shared devices; strips `passcode` fields before storing user sessions; erases portrait images from both Cloud Storage and Firestore (`memberPhotos`) on permanent deletion; omits raw street addresses and GPS coordinates from division CSV exports by default.
 - **Backend Hardening (`server/middleware/security.ts` and `server/routes/api.ts`)**: Enforces OWASP HTTP headers (`Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` on `/api/*`), sliding-window IP rate limiting on API, AI, and Auth routes, strict same-origin / `ALLOWED_ORIGINS` CORS checks, HMAC-signed `HttpOnly; SameSite=Strict` session cookies, and automatic server-side Zero-PII scrubbing (phones, emails, GPS) before any prompt is sent to Gemini.
-- **Database and Storage Security Rules (`firestore.rules` and `storage.rules`)**: Default-deny Firestore and Cloud Storage rules enforcing authentication, Firebase Auth custom-claim RBAC (`role`, `branchId`, `zoneId`), branch-scoped collection isolation, schema/size validation for minors' profiles, immutable append-only `auditLogs`, and 2 MB image-only portrait upload caps. Deploy rules via `firebase deploy --only firestore:rules,storage`.
+- **Database and Storage Security Rules (`firestore.rules` and `storage.rules`)**: Default-deny Firestore and Cloud Storage rules enforcing authentication, Firebase Auth custom-claim RBAC (`role`, `branchId`, `zoneId`), branch-scoped collection isolation, schema/size validation for minors' profiles, immutable append-only `auditLogs`, 2 MB portrait caps, and 4 MB EXIF-stripped original photo caps. Deploy rules via `firebase deploy --only firestore:rules,storage`.
+- **Google Drive Original Photo Archive (`server/services/googleDriveService.ts`)**: Dual-stores EXIF/GPS-stripped original captures in the database and `Drive\church-related\Church Attendance App Pictures\` (`Shepherds\` and `Children\{I|K|LJ|UJ}\`), strictly preserving existing Drive images, enforcing HMAC-signed session auth, magic-byte validation, private-only permissions, optional PII-minimized filenames, and zero-PII server logs.
 
 - **Authentication**: SHA-256 passcode hashing with constant-time verification and offline credential caching.
 - **Input Sanitization**: All user inputs are sanitized in [`securityService.ts`](src/services/securityService.ts) to prevent XSS.
@@ -166,6 +167,11 @@ VITE_FIREBASE_PROJECT_ID=...
 VITE_FIREBASE_STORAGE_BUCKET=...
 VITE_FIREBASE_DATABASE_ID=...
 GEMINI_API_KEY=...
+SESSION_SECRET=...
+ALLOWED_ORIGINS=...
+# Optional server-side Google Drive original photo archive
+GOOGLE_DRIVE_SERVICE_ACCOUNT_JSON=...
+GOOGLE_DRIVE_ROOT_FOLDER_ID=1GZEJe1qr4wjy9CPjwp536F4XcBiXSHPg
 ```
 
 ### Commands

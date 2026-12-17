@@ -10,7 +10,7 @@ import {
   isVisitorMember,
   isFnfCombined,
 } from "../types";
-import { getPrecedingWednesday, isBirthdayThisWeek, isBirthdayInDateRange } from "../lib/dateUtils";
+import { getPrecedingWednesday, isBirthdayThisWeek, isBirthdayInDateRange, extractBirthMonthDay } from "../lib/dateUtils";
 import {
   Copy,
   FileText,
@@ -2859,18 +2859,37 @@ const ReportExport: React.FC<ReportExportProps> = ({
       }))
       .filter((x) => x.summary.hasVacationConfigured || x.summary.hasExcusedBreak);
 
-    // Birthdays matching the selected period (reactive to immediate DOB additions)
-    const periodBirthdays = scopedChildren.filter((m) => {
-      if (!m.birthDate) return false;
-      if (dynamicRangeMode === "SINGLE" || dynamicRangeMode === "WEEK") {
-        return (
-          isBirthdayInDateRange(m.birthDate, startStr, endStr) ||
-          isBirthdayThisWeek(m.birthDate, anchorDate)
-        );
-      }
-      if (dynamicRangeMode === "YEAR") return true;
-      return isBirthdayInDateRange(m.birthDate, startStr, endStr);
-    });
+    // Birthdays matching the selected period for BOTH shepherds and children (reactive to immediate DOB additions)
+    const isShepherdMember = (m: Member) =>
+      ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
+      m.type === MemberType.TEACHER ||
+      Boolean(m.role && m.role !== "NONE");
+
+    const periodBirthdays = scopedMembers
+      .filter((m) => {
+        if (!m.birthDate) return false;
+        if (dynamicRangeMode === "SINGLE" || dynamicRangeMode === "WEEK") {
+          return (
+            isBirthdayInDateRange(m.birthDate, startStr, endStr) ||
+            isBirthdayThisWeek(m.birthDate, anchorDate)
+          );
+        }
+        if (dynamicRangeMode === "YEAR") return Boolean(extractBirthMonthDay(m.birthDate));
+        return isBirthdayInDateRange(m.birthDate, startStr, endStr);
+      })
+      .sort((a, b) => {
+        const mdA = extractBirthMonthDay(a.birthDate);
+        const mdB = extractBirthMonthDay(b.birthDate);
+        if (!mdA && !mdB) return a.name.localeCompare(b.name);
+        if (!mdA) return 1;
+        if (!mdB) return -1;
+        if (mdA.month !== mdB.month) return mdA.month - mdB.month;
+        if (mdA.day !== mdB.day) return mdA.day - mdB.day;
+        return a.name.localeCompare(b.name);
+      });
+
+    const periodBirthdayChildren = periodBirthdays.filter((m) => !isShepherdMember(m));
+    const periodBirthdayShepherds = periodBirthdays.filter((m) => isShepherdMember(m));
 
     const missingContact = scopedChildren.filter((m) => !m.parentPhone && !m.phone);
     const missingDob = scopedChildren.filter((m) => !m.birthDate);
@@ -2907,6 +2926,8 @@ const ReportExport: React.FC<ReportExportProps> = ({
       behindItems,
       excusedBreakItems,
       periodBirthdays,
+      periodBirthdayChildren,
+      periodBirthdayShepherds,
       missingContact,
       missingDob,
       missingGender,
@@ -3201,17 +3222,66 @@ const ReportExport: React.FC<ReportExportProps> = ({
     }
 
     if (dynamicSelectedModules.has("birthdays")) {
-      out += `*BIRTHDAYS (${snap.periodBirthdays.length})*\n`;
+      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const formatBirthDateReadable = (dob?: string): string => {
+        const md = extractBirthMonthDay(dob);
+        if (!md) return dob || "N/A";
+        const dayStr = String(md.day).padStart(2, "0");
+        const monStr = monthNames[md.month - 1] || String(md.month);
+        return md.year ? `${dayStr} ${monStr} ${md.year}` : `${dayStr} ${monStr}`;
+      };
+
+      const isShepherdCelebrant = (m: Member) =>
+        ["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
+        m.type === MemberType.TEACHER ||
+        Boolean(m.role && m.role !== "NONE");
+
+      out += `*BIRTHDAYS — ${snap.periodLabel} (${snap.periodBirthdays.length})*\n`;
       if (snap.periodBirthdays.length === 0) {
         out += `_None_\n\n`;
       } else if (!isDetailed) {
         const stats = summarizeByChurchAndGender(snap.periodBirthdays);
-        out += `• Total Celebrants: ${snap.periodBirthdays.length}\n`;
+        out += `• Total Celebrants: ${snap.periodBirthdays.length} (Children: ${snap.periodBirthdayChildren.length} | Shepherds: ${snap.periodBirthdayShepherds.length})\n`;
         out += `• By Church: ${stats.churchLine}\n\n`;
       } else {
-        snap.periodBirthdays.forEach((m, i) => {
-          const contact = m.parentPhone || m.phone || "N/A";
-          out += `${i + 1}. ${m.name} [${m.assignedChurch || ""}] — ${m.birthDate} | Contact: ${contact}\n`;
+        // Group celebrants cleanly by church (configured church units first, then any remaining/unassigned)
+        const configuredOrder = (data.settings?.churchConfigs || []).map((u) => u.code);
+        const defaultOrder = configuredOrder.length > 0 ? configuredOrder : ["I", "K", "LJ", "UJ"];
+        const groupedByChurch = new Map<string, Member[]>();
+
+        snap.periodBirthdays.forEach((m) => {
+          const churchKey = (m.assignedChurch || "General").trim() || "General";
+          if (!groupedByChurch.has(churchKey)) groupedByChurch.set(churchKey, []);
+          groupedByChurch.get(churchKey)!.push(m);
+        });
+
+        const orderedKeys = [
+          ...defaultOrder.filter((k) => groupedByChurch.has(k)),
+          ...Array.from(groupedByChurch.keys())
+            .filter((k) => !defaultOrder.includes(k))
+            .sort(),
+        ];
+
+        orderedKeys.forEach((churchKey) => {
+          const list = groupedByChurch.get(churchKey) || [];
+          const unitObj = (data.settings?.churchConfigs || []).find((u) => u.code === churchKey);
+          const churchHeader = unitObj ? `${unitObj.name} (${unitObj.code})` : churchKey === "General" ? "Ministry-Wide" : `${churchKey} Church`;
+          const shepherds = list.filter(isShepherdCelebrant);
+          const children = list.filter((m) => !isShepherdCelebrant(m));
+
+          out += `\n*${churchHeader} (${list.length})*\n`;
+          if (shepherds.length > 0) {
+            out += `_Shepherds (${shepherds.length})_\n`;
+            shepherds.forEach((s, idx) => {
+              out += `${idx + 1}. ${formatMemberDisplayName(s)} — ${formatBirthDateReadable(s.birthDate)}\n`;
+            });
+          }
+          if (children.length > 0) {
+            out += `_Children (${children.length})_\n`;
+            children.forEach((c, idx) => {
+              out += `${idx + 1}. ${c.name} — ${formatBirthDateReadable(c.birthDate)}\n`;
+            });
+          }
         });
         out += `\n`;
       }
@@ -3322,7 +3392,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       {
         id: "birthdays",
         title: "Birthdays",
-        desc: "Celebrants in the selected period.",
+        desc: "Shepherds and children grouped by church.",
         badge: `${snap.periodBirthdays.length}`,
       },
       {

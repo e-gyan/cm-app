@@ -74,6 +74,12 @@ export const authRateLimiter = createRateLimiter({
   keyPrefix: "auth",
 });
 
+export const driveRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 40,
+  keyPrefix: "drive",
+});
+
 /**
  * Applies OWASP-aligned HTTP security headers to all incoming requests.
  */

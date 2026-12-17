@@ -115,10 +115,12 @@ export const BACKDROP_PRESETS: StudioBackdropPreset[] = [
   },
 ];
 
+import { stripExifAndNormalizePhoto } from "../services/driveArchiveClient";
+
 interface PhotoStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (dataUrl: string) => Promise<void> | void;
+  onSave: (dataUrl: string, originalDataUrl?: string) => Promise<void> | void;
   currentPhotoUrl?: string;
   memberName: string;
 }
@@ -174,6 +176,8 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
   // Dedicated Web Worker ref to run AI Neural Cutout completely off the main thread (0% UI freeze)
   const workerRef = useRef<Worker | null>(null);
   const activeJobIdRef = useRef<number>(0);
+  // Holds EXIF-stripped original photo captured from camera or uploaded from disk
+  const freshOriginalPhotoRef = useRef<string | undefined>(undefined);
 
   // Initialize background worker for zero-freeze AI execution
   useEffect(() => {
@@ -229,6 +233,7 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
   // Initialize source image if currentPhotoUrl exists
   useEffect(() => {
     if (isOpen && currentPhotoUrl) {
+      freshOriginalPhotoRef.current = undefined;
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.onload = () => {
@@ -239,6 +244,7 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
       };
       img.src = currentPhotoUrl;
     } else if (isOpen && !currentPhotoUrl) {
+      freshOriginalPhotoRef.current = undefined;
       setSourceImage(null);
     }
   }, [isOpen, currentPhotoUrl]);
@@ -320,6 +326,14 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
 
     const img = new Image();
     img.onload = () => {
+      // Camera snapshot drawn onto canvas is already EXIF-free; normalize max 1600px
+      stripExifAndNormalizePhoto(img, 1600, 0.88)
+        .then((cleanOrig) => {
+          freshOriginalPhotoRef.current = cleanOrig;
+        })
+        .catch(() => {
+          freshOriginalPhotoRef.current = snapDataUrl;
+        });
       setSourceImage(img);
       stopCamera();
       setZoom(1.1);
@@ -338,6 +352,14 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
     reader.onload = (event) => {
       const img = new Image();
       img.onload = () => {
+        // Redraw uploaded original photo on canvas to strip ALL EXIF/GPS PII metadata
+        stripExifAndNormalizePhoto(img, 1600, 0.88)
+          .then((cleanOrig) => {
+            freshOriginalPhotoRef.current = cleanOrig;
+          })
+          .catch(() => {
+            freshOriginalPhotoRef.current = undefined;
+          });
         setSourceImage(img);
         stopCamera();
         setZoom(1.1);
@@ -863,9 +885,19 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
           ? outputCanvas.toDataURL("image/png")
           : outputCanvas.toDataURL("image/webp", 0.85);
 
+      // Ensure EXIF-stripped original capture is ready if user uploaded/captured a fresh photo
+      let originalDataUrl = freshOriginalPhotoRef.current;
+      if (!originalDataUrl && sourceImage && !currentPhotoUrl) {
+        try {
+          originalDataUrl = await stripExifAndNormalizePhoto(sourceImage, 1600, 0.88);
+        } catch {
+          // Non-fatal fallback
+        }
+      }
+
       // Invoke onSave optimistically so background cloud sync doesn't block UI
       try {
-        const savePromise = onSave(dataUrl);
+        const savePromise = onSave(dataUrl, originalDataUrl);
         if (savePromise && typeof (savePromise as any).catch === "function") {
           (savePromise as any).catch((err: any) => console.error("Error saving portrait:", err));
         }

@@ -6,9 +6,14 @@ import {
   apiRateLimiter,
   aiRateLimiter,
   authRateLimiter,
+  driveRateLimiter,
   originGuard,
   scrubPromptPii,
 } from "../middleware/security";
+import {
+  archiveOriginalPhotoToDrive,
+  getDriveConfigStatus,
+} from "../services/googleDriveService";
 
 export const apiRouter = Router();
 
@@ -25,6 +30,37 @@ const signSessionPayload = (payloadB64: string): string => {
     .createHmac("sha256", getSessionSecret())
     .update(payloadB64)
     .digest("base64url");
+};
+
+const verifySessionCookie = (
+  cookieHeader?: string,
+): { uid: string; role: string; branchId: string; exp: number } | null => {
+  if (!cookieHeader) return null;
+  const match = /(?:^|;\s*)cm_session=([^;]+)/.exec(cookieHeader);
+  if (!match) return null;
+  const raw = match[1].trim();
+  const dotIdx = raw.indexOf(".");
+  if (dotIdx <= 0) return null;
+
+  const payloadB64 = raw.slice(0, dotIdx);
+  const sig = raw.slice(dotIdx + 1);
+  const expectedSig = signSessionPayload(payloadB64);
+
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+    if (!decoded?.uid || typeof decoded.exp !== "number" || Date.now() > decoded.exp) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
 };
 
 // Health check endpoint (no sensitive metadata exposed)
@@ -114,3 +150,83 @@ apiRouter.post(
     }
   },
 );
+
+// Google Drive Archive Status (authenticated session required, exposes no secrets)
+apiRouter.get("/drive/status", driveRateLimiter, (req, res) => {
+  const session = verifySessionCookie(req.headers.cookie);
+  if (!session) {
+    res.status(401).json({ error: "Authenticated session required." });
+    return;
+  }
+  res.json(getDriveConfigStatus());
+});
+
+// Archive a single original photo to Google Drive (authenticated, rate-limited, non-destructive, Zero-PII logged)
+apiRouter.post("/drive/archive-photo", driveRateLimiter, async (req, res) => {
+  const session = verifySessionCookie(req.headers.cookie);
+  if (!session) {
+    res.status(401).json({ error: "Authenticated session required." });
+    return;
+  }
+
+  const {
+    memberId,
+    memberName,
+    personCategory,
+    church,
+    imageDataUrl,
+    pseudonymizeFilename,
+    preserveExistingOnly,
+  } = req.body || {};
+
+  if (
+    typeof memberId !== "string" ||
+    !memberId.trim() ||
+    memberId.length > 128 ||
+    typeof memberName !== "string" ||
+    !memberName.trim() ||
+    memberName.length > 150 ||
+    (personCategory !== "SHEPHERD" && personCategory !== "CHILD") ||
+    typeof imageDataUrl !== "string" ||
+    !imageDataUrl.startsWith("data:image/")
+  ) {
+    res.status(400).json({ error: "Invalid photo archive payload." });
+    return;
+  }
+
+  try {
+    const result = await archiveOriginalPhotoToDrive({
+      memberId: memberId.trim(),
+      memberName: memberName.trim(),
+      personCategory,
+      church: typeof church === "string" ? church.trim() : undefined,
+      imageDataUrl,
+      pseudonymizeFilename: Boolean(pseudonymizeFilename),
+      preserveExistingOnly: preserveExistingOnly !== false,
+    });
+
+    res.json({
+      ok: true,
+      status: result.status,
+      fileId: result.fileId,
+      folderLabel: result.folderLabel,
+    });
+  } catch (err: any) {
+    const code = err?.message || "DRIVE_ARCHIVE_ERROR";
+    if (code === "DRIVE_NOT_CONFIGURED") {
+      res.status(503).json({ error: "Google Drive backup is not configured on the server." });
+      return;
+    }
+    if (
+      code === "INVALID_IMAGE_DATA_URL" ||
+      code === "UNSUPPORTED_IMAGE_MIME" ||
+      code === "IMAGE_SIZE_OUT_OF_BOUNDS" ||
+      code === "INVALID_IMAGE_MAGIC_BYTES"
+    ) {
+      res.status(400).json({ error: "Invalid or unsupported image file." });
+      return;
+    }
+    console.error("[Drive] Archive endpoint error:", code);
+    res.status(502).json({ error: "Could not archive photo to Google Drive." });
+  }
+});

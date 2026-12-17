@@ -2,12 +2,18 @@ import React, { useState, useEffect, useMemo } from "react";
 import { AppData, Member, AppSettings, RoleCategoryConfig, ChurchUnitConfig, StatusAutomationConfig } from "../types";
 import {
   updateSettings,
+  updateMember,
   renameBranchCascade,
   renameZoneCascade,
   regroupFnfAndFirstTimers,
   getEffectiveStatusAutomationConfig,
   applyStatusAutomationRulesNow,
 } from "../services/storageService";
+import {
+  getDriveArchiveStatus,
+  syncExistingDbPhotosToDrive,
+  DriveArchiveStatusResponse,
+} from "../services/driveArchiveClient";
 import { getEffectiveRoleCategories, getEffectiveChurchConfigs } from "../lib/teacherDivision";
 import { hasRoleSubfeature } from "../lib/permissions";
 import { doc, getDoc } from "firebase/firestore";
@@ -200,6 +206,15 @@ const Settings: React.FC<SettingsProps> = ({
   const [editingRoleCatPrefix, setEditingRoleCatPrefix] = useState<string>("");
   const [isSyncing, setIsSyncing] = useState(false);
   const [cloudLastUpdated, setCloudLastUpdated] = useState<number | null>(null);
+  const [driveStatus, setDriveStatus] = useState<DriveArchiveStatusResponse | null>(null);
+  const [isSyncingDrivePhotos, setIsSyncingDrivePhotos] = useState(false);
+  const [driveSyncProgress, setDriveSyncProgress] = useState<string>("");
+
+  useEffect(() => {
+    getDriveArchiveStatus().then((st) => {
+      if (st) setDriveStatus(st);
+    });
+  }, []);
 
   const handleInspectCloud = async () => {
     try {
@@ -1421,6 +1436,186 @@ const Settings: React.FC<SettingsProps> = ({
                   >
                     <RefreshCw size={13} className={isApplyingStatusRules ? "animate-spin" : ""} />
                     <span>{isApplyingStatusRules ? "Applying..." : "Apply Rules Now"}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Google Drive Photo Archive (Original Captures + Non-Destructive DB Sync) */}
+        {(() => {
+          const driveCfg = localSettings.drivePhotoArchive || {
+            enabled: true,
+            autoSyncOnCapture: true,
+            pseudonymizeFilenames: false,
+          };
+          const updateDriveCfg = (patch: Partial<typeof driveCfg>) => {
+            applyComponentSetting({
+              drivePhotoArchive: {
+                ...driveCfg,
+                ...patch,
+              },
+            });
+          };
+
+          const membersWithPhotos = (data.members || []).filter(
+            (m) => Boolean(m.originalPhotoUrl || m.photoUrl),
+          );
+          const alreadySyncedCount = membersWithPhotos.filter(
+            (m) => Boolean(m.drivePhotoFileId),
+          ).length;
+
+          const handleSyncDbPhotosToDrive = async () => {
+            if (isSyncingDrivePhotos) return;
+            setIsSyncingDrivePhotos(true);
+            setDriveSyncProgress("Preparing photos...");
+            try {
+              const summary = await syncExistingDbPhotosToDrive(
+                data.members || [],
+                { pseudonymizeFilename: driveCfg.pseudonymizeFilenames },
+                (current, total, name) => {
+                  setDriveSyncProgress(`Syncing ${current}/${total}: ${name}`);
+                },
+              );
+
+              for (const rec of summary.syncedRecords) {
+                await updateMember(rec.memberId, {
+                  drivePhotoFileId: rec.fileId,
+                  drivePhotoSyncedAt: rec.syncedAt,
+                }).catch(() => {});
+              }
+              await onUpdate();
+
+              setStatusMsg({
+                type: summary.failed > 0 && summary.uploaded === 0 && summary.skippedExisting === 0 ? "error" : "success",
+                text: `Drive sync complete: ${summary.uploaded} uploaded, ${summary.skippedExisting} existing preserved, ${summary.failed} failed.`,
+              });
+            } catch (err: any) {
+              setStatusMsg({
+                type: "error",
+                text: err?.message || "Failed to sync photos to Google Drive.",
+              });
+            } finally {
+              setIsSyncingDrivePhotos(false);
+              setDriveSyncProgress("");
+            }
+          };
+
+          return (
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-6 border-b border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-2xl bg-indigo-100 text-indigo-700 shrink-0">
+                    <Cloud size={18} />
+                  </div>
+                  <div>
+                    <h4 className="font-extrabold text-sm sm:text-base text-slate-900">
+                      Google Drive Photo Archive
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Dual-store EXIF-stripped original photos in DB and Drive without overwriting existing files.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 self-start sm:self-center">
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                      driveStatus?.configured
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-amber-50 text-amber-700 border-amber-200"
+                    }`}
+                  >
+                    {driveStatus?.configured ? "Drive Connected" : "Server Key Needed"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-6 space-y-4">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs space-y-1.5">
+                  <div className="font-bold text-slate-700">Target Folder Layout</div>
+                  <div className="font-mono text-[11px] text-slate-600 break-all">
+                    Drive\church-related\Church Attendance App Pictures\
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1 text-[11px] text-slate-600">
+                    <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-semibold">
+                      Shepherds\
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-semibold">
+                      Children\I\
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-semibold">
+                      Children\K\
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-semibold">
+                      Children\LJ\
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 font-semibold">
+                      Children\UJ\
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-white cursor-pointer hover:border-indigo-300 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={driveCfg.enabled}
+                      onChange={(e) => updateDriveCfg({ enabled: e.target.checked })}
+                      className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <div className="text-xs">
+                      <div className="font-bold text-slate-800">Enable Drive Archive</div>
+                      <div className="text-slate-500">Keep originals in both DB and Drive.</div>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-white cursor-pointer hover:border-indigo-300 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={driveCfg.autoSyncOnCapture}
+                      disabled={!driveCfg.enabled}
+                      onChange={(e) => updateDriveCfg({ autoSyncOnCapture: e.target.checked })}
+                      className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <div className="text-xs">
+                      <div className="font-bold text-slate-800">Auto-Archive Captures</div>
+                      <div className="text-slate-500">Write new Photo Studio originals immediately.</div>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 bg-white cursor-pointer hover:border-indigo-300 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={driveCfg.pseudonymizeFilenames}
+                      onChange={(e) => updateDriveCfg({ pseudonymizeFilenames: e.target.checked })}
+                      className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <div className="text-xs">
+                      <div className="font-bold text-slate-800">PII-Minimized Filenames</div>
+                      <div className="text-slate-500">Use hashed IDs instead of full names.</div>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/70">
+                  <div className="text-xs text-indigo-950 space-y-0.5">
+                    <div className="font-bold">
+                      DB Photos Available: {membersWithPhotos.length} ({alreadySyncedCount} synced to Drive)
+                    </div>
+                    <div className="text-indigo-800/90">
+                      {driveSyncProgress ||
+                        "EXIF and GPS metadata are stripped before upload. Existing Drive files are never overwritten or deleted."}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSyncDbPhotosToDrive}
+                    disabled={isSyncingDrivePhotos || !driveCfg.enabled || membersWithPhotos.length === 0}
+                    className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all shrink-0 self-start sm:self-center flex items-center gap-1.5"
+                  >
+                    <RefreshCw size={13} className={isSyncingDrivePhotos ? "animate-spin" : ""} />
+                    <span>{isSyncingDrivePhotos ? "Syncing..." : "Sync DB Photos to Drive"}</span>
                   </button>
                 </div>
               </div>
