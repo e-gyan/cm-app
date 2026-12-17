@@ -18,9 +18,10 @@ import { AppLogoSlot } from "./AppLogoSlot";
 
 interface LoginProps {
   onLogin: (user: Member) => void;
+  pendingLinkLabel?: string;
 }
 
-const Login: React.FC<LoginProps> = ({ onLogin }) => {
+const Login: React.FC<LoginProps> = ({ onLogin, pendingLinkLabel }) => {
   const [name, setName] = useState("");
   const [passcode, setPasscode] = useState("");
   const [showPasscode, setShowPasscode] = useState(false);
@@ -189,21 +190,108 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Background Decor */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden z-0 pointer-events-none">
-        <div className="absolute top-[-10%] right-[-5%] w-96 h-96 bg-indigo-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob"></div>
-        <div className="absolute bottom-[-10%] left-[-5%] w-96 h-96 bg-purple-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob animation-delay-2000"></div>
-        <div className="absolute top-[20%] left-[20%] w-72 h-72 bg-pink-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob animation-delay-4000"></div>
+    <div className="min-h-screen bg-[#f4f6fc] flex items-center justify-center p-4 relative overflow-hidden">
+      {/* Abstract Purpose-Driven Ministry Background (Sanctuary Arches, Ascending Growth Waves, Warm Guiding Light) */}
+      <div className="absolute inset-0 overflow-hidden z-0 pointer-events-none" aria-hidden="true">
+        <svg
+          className="w-full h-full object-cover"
+          viewBox="0 0 1440 900"
+          preserveAspectRatio="xMidYMid slice"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <linearGradient id="loginSky" x1="0" y1="0" x2="1440" y2="900" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#eef2ff" />
+              <stop offset="48%" stopColor="#f8fafc" />
+              <stop offset="100%" stopColor="#e0e7ff" />
+            </linearGradient>
+            <radialGradient id="loginWarmDawn" cx="82%" cy="18%" r="42%">
+              <stop offset="0%" stopColor="#fde68a" stopOpacity="0.48" />
+              <stop offset="55%" stopColor="#c7d2fe" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#eef2ff" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="loginIndigoMist" cx="16%" cy="84%" r="48%">
+              <stop offset="0%" stopColor="#818cf8" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#eef2ff" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="loginWave1" x1="0" y1="620" x2="1440" y2="900" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#4f46e5" stopOpacity="0.10" />
+              <stop offset="100%" stopColor="#6366f1" stopOpacity="0.03" />
+            </linearGradient>
+            <linearGradient id="loginWave2" x1="0" y1="700" x2="1440" y2="900" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#312e81" stopOpacity="0.08" />
+              <stop offset="100%" stopColor="#818cf8" stopOpacity="0.04" />
+            </linearGradient>
+          </defs>
+
+          <rect width="1440" height="900" fill="url(#loginSky)" />
+          <rect width="1440" height="900" fill="url(#loginWarmDawn)" />
+          <rect width="1440" height="900" fill="url(#loginIndigoMist)" />
+
+          {/* Concentric Sanctuary Arches (Shelter and Continuity) */}
+          <g stroke="#6366f1" strokeOpacity="0.11" strokeWidth="1.5">
+            <path d="M980 900V430C980 280.883 1100.88 160 1250 160C1399.12 160 1520 280.883 1520 430V900" />
+            <path d="M1040 900V450C1040 334.02 1134.02 240 1250 240C1365.98 240 1460 334.02 1460 450V900" />
+            <path d="M-80 900V520C-80 398.497 18.497 300 140 300C261.503 300 360 398.497 360 520V900" />
+          </g>
+
+          {/* Ascending Growth Curves */}
+          <path
+            d="M0 710C260 620 470 760 760 660C1050 560 1230 650 1440 570V900H0V710Z"
+            fill="url(#loginWave1)"
+          />
+          <path
+            d="M0 790C310 710 610 835 940 735C1170 665 1310 725 1440 695V900H0V790Z"
+            fill="url(#loginWave2)"
+          />
+
+          {/* Subtle Guiding Light Nodes (Representing I, K, LJ, UJ Churches) */}
+          <circle cx="1180" cy="190" r="7" fill="#f59e0b" fillOpacity="0.45" />
+          <circle cx="1232" cy="155" r="4.5" fill="#6366f1" fillOpacity="0.35" />
+          <circle cx="176" cy="245" r="6" fill="#6366f1" fillOpacity="0.28" />
+          <circle cx="222" cy="212" r="3.5" fill="#f59e0b" fillOpacity="0.42" />
+        </svg>
       </div>
 
-      <div className="bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl w-full max-w-5xl flex overflow-hidden z-10 min-h-[600px] border border-white/50 animate-in fade-in zoom-in-95 duration-500">
-        {/* Left Side - Visual */}
-        <div className="hidden md:flex w-1/2 bg-gradient-to-br from-indigo-600 to-purple-700 p-12 flex-col justify-between text-white relative">
-          <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]"></div>
-          <div>
-            <div className="w-12 h-12 bg-white/20 backdrop-blur-md rounded-2xl flex items-center justify-center mb-6 shadow-inner">
-              <AppLogoSlot size={26} className="text-white" />
+      <div className="bg-white/85 backdrop-blur-xl rounded-3xl shadow-2xl w-full max-w-5xl flex overflow-hidden z-10 min-h-[600px] border border-white/70 animate-in fade-in zoom-in-95 duration-500">
+        {/* Left Side - Abstract Purpose-Driven Visual */}
+        <div className="hidden md:flex w-1/2 bg-gradient-to-br from-[#1e1b4b] via-[#3730a3] to-[#4f46e5] p-12 flex-col justify-between text-white relative overflow-hidden">
+          <svg
+            className="absolute inset-0 w-full h-full pointer-events-none"
+            viewBox="0 0 600 720"
+            preserveAspectRatio="xMidYMid slice"
+            fill="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <radialGradient id="panelLight" cx="76%" cy="22%" r="54%">
+                <stop offset="0%" stopColor="#fde68a" stopOpacity="0.28" />
+                <stop offset="60%" stopColor="#818cf8" stopOpacity="0.10" />
+                <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0" />
+              </radialGradient>
+              <linearGradient id="panelArch" x1="120" y1="680" x2="520" y2="140" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#c7d2fe" stopOpacity="0.04" />
+              </linearGradient>
+            </defs>
+            <rect width="600" height="720" fill="url(#panelLight)" />
+            {/* Layered Sanctuary Arches */}
+            <path d="M120 720V380C120 225.36 245.36 100 400 100C554.64 100 680 225.36 680 380V720" stroke="url(#panelArch)" strokeWidth="2.5" />
+            <path d="M185 720V400C185 281.259 281.259 185 400 185C518.741 185 615 281.259 615 400V720" stroke="url(#panelArch)" strokeWidth="2" />
+            <path d="M250 720V425C250 342.157 317.157 275 400 275C482.843 275 550 342.157 550 425V720" stroke="#ffffff" strokeOpacity="0.12" strokeWidth="1.5" />
+            {/* Protective Shepherd Embrace Sweep */}
+            <path d="M-40 610C130 500 295 510 640 370" stroke="#a5b4fc" strokeOpacity="0.24" strokeWidth="2" />
+            <path d="M-40 660C155 560 330 570 640 450" stroke="#fde68a" strokeOpacity="0.20" strokeWidth="1.5" />
+            {/* Four Subtle Church Unit Stars/Nodes */}
+            <circle cx="400" cy="224" r="6" fill="#fde68a" fillOpacity="0.72" />
+            <circle cx="342" cy="252" r="3.5" fill="#e0e7ff" fillOpacity="0.6" />
+            <circle cx="458" cy="252" r="3.5" fill="#e0e7ff" fillOpacity="0.6" />
+            <circle cx="400" cy="280" r="3" fill="#a5b4fc" fillOpacity="0.55" />
+          </svg>
+          <div className="relative z-10">
+            <div className="w-14 h-14 bg-white/15 backdrop-blur-md rounded-2xl flex items-center justify-center mb-6 shadow-lg border border-white/20 p-1.5">
+              <AppLogoSlot size={42} />
             </div>
             <h1 className="text-4xl font-bold mb-4 tracking-tight">
               Children's Ministry Directorate
@@ -211,11 +299,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
               Platform
             </h1>
             <p className="text-indigo-100 text-lg leading-relaxed opacity-90 font-medium">
-              Seamlessly track attendance, manage members, and generate insights
-              for a thriving family.
+              Seamlessly track attendance, shepherd every child, and generate insights
+              for a thriving ministry family.
             </p>
           </div>
-          <div className="flex justify-between items-center text-sm text-indigo-200">
+          <div className="relative z-10 flex justify-between items-center text-sm text-indigo-200">
             <button
               type="button"
               onClick={() => setIsChangelogOpen(true)}
@@ -248,8 +336,8 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
           </div>
 
           <div className="max-w-sm mx-auto w-full">
-            <div className="text-center mb-10">
-              <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md overflow-hidden">
+            <div className="text-center mb-8">
+              <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg overflow-hidden">
                 <AppLogoSlot size={64} />
               </div>
               <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight">
@@ -258,6 +346,11 @@ const Login: React.FC<LoginProps> = ({ onLogin }) => {
               <p className="text-slate-500 mt-2 font-medium">
                 Sign in to continue
               </p>
+              {pendingLinkLabel && (
+                <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold">
+                  <span>Opening: {pendingLinkLabel}</span>
+                </div>
+              )}
               
               
               {hasLocalData && dataCount === 0 && (

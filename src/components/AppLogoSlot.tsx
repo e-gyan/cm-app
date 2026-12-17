@@ -42,7 +42,7 @@ export const AppLogoSlot: React.FC<AppLogoSlotProps> = ({
       aria-label={alt}
     >
       <img
-        src="/icon-192.svg"
+        src="/icon-192.svg?v=2"
         alt={alt}
         className="w-full h-full object-contain rounded-xl drop-shadow-sm"
       />

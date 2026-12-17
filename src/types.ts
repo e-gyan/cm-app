@@ -234,6 +234,28 @@ export interface StatusAutomationConfig {
   memberMissedNotActive: number;
 }
 
+export interface ShareableComponentLink {
+  id: string;
+  slug: string;
+  label: string;
+  church: string;
+  branchId?: string;
+  targetView:
+    | "ATTENDANCE"
+    | "MEMBERS"
+    | "OUTREACH"
+    | "DASHBOARD"
+    | "ANALYTICS"
+    | "FINANCES"
+    | "EXPORT"
+    | "SETTINGS";
+  allowedRoles: string[];
+  autoFocusSunday?: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface DrivePhotoArchiveConfig {
   enabled: boolean;
   autoSyncOnCapture: boolean;
@@ -257,6 +279,7 @@ export interface AppSettings {
   statusAutomation?: StatusAutomationConfig;
   notificationConfig?: NotificationAlertConfig;
   drivePhotoArchive?: DrivePhotoArchiveConfig;
+  shareLinks?: ShareableComponentLink[];
 }
 
 export interface AttendanceRecord {

@@ -1,13 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4f46e5" />
-      <stop offset="100%" stop-color="#7c3aed" />
+    <linearGradient id="cmBg512" x1="42" y1="32" x2="470" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#312e81" />
+      <stop offset="52%" stop-color="#4f46e5" />
+      <stop offset="100%" stop-color="#6366f1" />
+    </linearGradient>
+    <radialGradient id="cmGlow512" cx="50%" cy="28%" r="58%">
+      <stop offset="0%" stop-color="#e0e7ff" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#4f46e5" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="cmGold512" x1="256" y1="90" x2="256" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+    <linearGradient id="cmArc512" x1="128" y1="390" x2="384" y2="144" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#c7d2fe" stop-opacity="0.98" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <circle cx="256" cy="186" r="64" fill="#ffffff" />
-  <path d="M138 390c0-65.2 52.8-118 118-118s118 52.8 118 118" fill="none" stroke="#ffffff" stroke-width="42" stroke-linecap="round" />
-  <circle cx="138" cy="224" r="38" fill="#c7d2fe" />
-  <circle cx="374" cy="224" r="38" fill="#c7d2fe" />
+
+  <!-- Minimalist Rounded Squircle Base -->
+  <rect x="16" y="16" width="480" height="480" rx="118" fill="url(#cmBg512)" />
+  <rect x="16" y="16" width="480" height="480" rx="118" fill="url(#cmGlow512)" />
+  <rect x="26" y="26" width="460" height="460" rx="108" stroke="#ffffff" stroke-opacity="0.16" stroke-width="5" />
+
+  <!-- Minimalist Sanctuary Arch (Guiding Shelter) -->
+  <path
+    d="M123 368V245C123 171.546 182.546 112 256 112C329.454 112 389 171.546 389 245V368"
+    stroke="url(#cmArc512)"
+    stroke-width="26"
+    stroke-linecap="round"
+  />
+
+  <!-- Artistic Protective Embrace / Shepherd's Curve -->
+  <path
+    d="M144 378C176 325 213 298 256 298C299 298 336 325 368 378"
+    stroke="#ffffff"
+    stroke-width="26"
+    stroke-linecap="round"
+  />
+
+  <!-- Rising Child / Light Emblem at the Heart of the Arch -->
+  <circle cx="256" cy="214" r="38" fill="url(#cmGold512)" />
+
+  <!-- Subtle Horizon Foundation Accent -->
+  <line x1="192" y1="410" x2="320" y2="410" stroke="#a5b4fc" stroke-width="13" stroke-linecap="round" stroke-opacity="0.85" />
 </svg>

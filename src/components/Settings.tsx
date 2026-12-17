@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { AppData, Member, AppSettings, RoleCategoryConfig, ChurchUnitConfig, StatusAutomationConfig } from "../types";
+import { AppData, Member, AppSettings, RoleCategoryConfig, ChurchUnitConfig, StatusAutomationConfig, ShareableComponentLink } from "../types";
 import {
   updateSettings,
   updateMember,
@@ -67,6 +67,8 @@ import {
   Info,
   Bell,
   Smartphone,
+  Link2,
+  Copy,
 } from "lucide-react";
 import { themeColorPalettes, applyTheme } from "../lib/theme";
 import { APP_FEATURES_REGISTRY, DEFAULT_SETTINGS } from "../constants";
@@ -209,6 +211,24 @@ const Settings: React.FC<SettingsProps> = ({
   const [driveStatus, setDriveStatus] = useState<DriveArchiveStatusResponse | null>(null);
   const [isSyncingDrivePhotos, setIsSyncingDrivePhotos] = useState(false);
   const [driveSyncProgress, setDriveSyncProgress] = useState<string>("");
+
+  // Church Direct Access Links state
+  const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [linkLabel, setLinkLabel] = useState<string>("");
+  const [linkChurch, setLinkChurch] = useState<string>("UJ");
+  const [linkTargetView, setLinkTargetView] = useState<ShareableComponentLink["targetView"]>("ATTENDANCE");
+  const [linkSlug, setLinkSlug] = useState<string>("");
+  const [linkAllowedRoles, setLinkAllowedRoles] = useState<string[]>([
+    "TEACHER",
+    "VOLUNTEER",
+    "BRANCH_COORDINATOR",
+    "ZONAL_HEAD",
+    "ADMIN",
+    "DIRECTORATE_HEAD",
+    "SUPER_ADMIN",
+  ]);
+  const [linkAutoFocusSunday, setLinkAutoFocusSunday] = useState<boolean>(true);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
   useEffect(() => {
     getDriveArchiveStatus().then((st) => {
@@ -1438,6 +1458,451 @@ const Settings: React.FC<SettingsProps> = ({
                     <span>{isApplyingStatusRules ? "Applying..." : "Apply Rules Now"}</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Church Direct Access Links (Constant Shareable Component URLs) */}
+        {(() => {
+          const shareLinks = localSettings.shareLinks || [];
+          const churchUnits = getEffectiveChurchConfigs(localSettings);
+          const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+          const componentOptions: Array<{ value: ShareableComponentLink["targetView"]; label: string }> = [
+            { value: "ATTENDANCE", label: "Attendance" },
+            { value: "MEMBERS", label: "People Hub" },
+            { value: "OUTREACH", label: "Outreach" },
+            { value: "DASHBOARD", label: "Dashboard" },
+            { value: "ANALYTICS", label: "Analytics" },
+            { value: "FINANCES", label: "Finances" },
+            { value: "EXPORT", label: "Reports" },
+            { value: "SETTINGS", label: "Settings" },
+          ];
+
+          const roleOptions: Array<{ id: string; label: string }> = [
+            { id: "TEACHER", label: "Shepherd" },
+            { id: "VOLUNTEER", label: "Volunteer" },
+            { id: "BRANCH_COORDINATOR", label: "Branch Coord." },
+            { id: "ZONAL_HEAD", label: "Zonal Head" },
+            { id: "ADMIN", label: "Admin" },
+            { id: "DIRECTORATE_HEAD", label: "Directorate" },
+            { id: "SUPER_ADMIN", label: "Super Admin" },
+          ];
+
+          const sanitizeSlug = (raw: string) =>
+            raw
+              .toLowerCase()
+              .replace(/[^a-z0-9-]+/g, "-")
+              .replace(/-+/g, "-")
+              .replace(/^-|-$/g, "")
+              .slice(0, 60);
+
+          const resetLinkForm = () => {
+            setEditingLinkId(null);
+            setLinkLabel("");
+            setLinkChurch(churchUnits[0]?.code || "UJ");
+            setLinkTargetView("ATTENDANCE");
+            setLinkSlug("");
+            setLinkAllowedRoles([
+              "TEACHER",
+              "VOLUNTEER",
+              "BRANCH_COORDINATOR",
+              "ZONAL_HEAD",
+              "ADMIN",
+              "DIRECTORATE_HEAD",
+              "SUPER_ADMIN",
+            ]);
+            setLinkAutoFocusSunday(true);
+          };
+
+          const handleSaveShareLink = () => {
+            const viewLabel =
+              componentOptions.find((c) => c.value === linkTargetView)?.label || linkTargetView;
+            const finalLabel =
+              linkLabel.trim() ||
+              `${linkChurch === "CM" ? "All Churches" : `${linkChurch} Church`} ${viewLabel}`;
+            const rawSlug =
+              linkSlug.trim() || `${linkChurch.toLowerCase()}-${linkTargetView.toLowerCase()}`;
+            const cleanSlug = sanitizeSlug(rawSlug) || `link-${Date.now().toString().slice(-5)}`;
+
+            const duplicate = shareLinks.find(
+              (l) => l.slug.toLowerCase() === cleanSlug.toLowerCase() && l.id !== editingLinkId,
+            );
+            if (duplicate) {
+              setStatusMsg({
+                type: "error",
+                text: `The link slug "${cleanSlug}" is already in use. Choose a unique slug.`,
+              });
+              return;
+            }
+
+            const nowIso = new Date().toISOString();
+            let updated: ShareableComponentLink[];
+
+            if (editingLinkId) {
+              updated = shareLinks.map((l) =>
+                l.id === editingLinkId
+                  ? {
+                      ...l,
+                      label: finalLabel,
+                      slug: cleanSlug,
+                      church: linkChurch,
+                      targetView: linkTargetView,
+                      allowedRoles: linkAllowedRoles,
+                      autoFocusSunday: linkTargetView === "ATTENDANCE" ? linkAutoFocusSunday : false,
+                      updatedAt: nowIso,
+                    }
+                  : l,
+              );
+            } else {
+              const newItem: ShareableComponentLink = {
+                id: `lnk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                slug: cleanSlug,
+                label: finalLabel,
+                church: linkChurch,
+                targetView: linkTargetView,
+                allowedRoles: linkAllowedRoles,
+                autoFocusSunday: linkTargetView === "ATTENDANCE" ? linkAutoFocusSunday : false,
+                isActive: true,
+                createdAt: nowIso,
+              };
+              updated = [...shareLinks, newItem];
+            }
+
+            applyComponentSetting({ shareLinks: updated });
+            resetLinkForm();
+            setStatusMsg({
+              type: "success",
+              text: editingLinkId ? "Share link updated." : "Constant share link created.",
+            });
+          };
+
+          const handleQuickGenerateSundayLinks = () => {
+            const nowIso = new Date().toISOString();
+            const existingSlugs = new Set(shareLinks.map((l) => l.slug.toLowerCase()));
+            const additions: ShareableComponentLink[] = [];
+
+            churchUnits.forEach((u) => {
+              const slug = sanitizeSlug(`${u.code}-sunday-attendance`);
+              if (!existingSlugs.has(slug)) {
+                additions.push({
+                  id: `lnk_${Date.now()}_${u.code.toLowerCase()}`,
+                  slug,
+                  label: `${u.name} Sunday Attendance`,
+                  church: u.code,
+                  targetView: "ATTENDANCE",
+                  allowedRoles: [
+                    "TEACHER",
+                    "VOLUNTEER",
+                    "BRANCH_COORDINATOR",
+                    "ZONAL_HEAD",
+                    "ADMIN",
+                    "DIRECTORATE_HEAD",
+                    "SUPER_ADMIN",
+                  ],
+                  autoFocusSunday: true,
+                  isActive: true,
+                  createdAt: nowIso,
+                });
+                existingSlugs.add(slug);
+              }
+            });
+
+            if (additions.length === 0) {
+              setStatusMsg({
+                type: "success",
+                text: "All churches already have constant Sunday Attendance links.",
+              });
+              return;
+            }
+
+            applyComponentSetting({ shareLinks: [...shareLinks, ...additions] });
+            setStatusMsg({
+              type: "success",
+              text: `Generated ${additions.length} constant Sunday Attendance links.`,
+            });
+          };
+
+          const handleCopyLink = async (link: ShareableComponentLink) => {
+            const fullUrl = `${origin}/?link=${encodeURIComponent(link.slug)}`;
+            try {
+              await navigator.clipboard.writeText(fullUrl);
+              setCopiedLinkId(link.id);
+              setTimeout(() => setCopiedLinkId(null), 2500);
+            } catch {
+              setStatusMsg({ type: "error", text: "Could not copy link automatically." });
+            }
+          };
+
+          const handleToggleRole = (roleId: string) => {
+            setLinkAllowedRoles((prev) =>
+              prev.includes(roleId) ? prev.filter((r) => r !== roleId) : [...prev, roleId],
+            );
+          };
+
+          return (
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-6 border-b border-slate-100 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-2xl bg-indigo-100 text-indigo-700 shrink-0">
+                    <Link2 size={18} />
+                  </div>
+                  <div>
+                    <h4 className="font-extrabold text-sm sm:text-base text-slate-900">
+                      Church Direct Access Links
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Create constant per-church links to any component. User role permissions are always enforced on open.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleQuickGenerateSundayLinks}
+                  className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-xl transition-all shrink-0 self-start sm:self-center flex items-center gap-1.5"
+                >
+                  <CalendarCheck size={14} />
+                  <span>Generate Sunday Attendance Links</span>
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-6 space-y-5">
+                {/* Create / Edit Link Form */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
+                      {editingLinkId ? "Modify Share Link" : "New Constant Link"}
+                    </span>
+                    {editingLinkId && (
+                      <button
+                        type="button"
+                        onClick={resetLinkForm}
+                        className="text-xs font-bold text-slate-500 hover:text-slate-800"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Church</label>
+                      <select
+                        value={linkChurch}
+                        onChange={(e) => setLinkChurch(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {churchUnits.map((u) => (
+                          <option key={u.code} value={u.code}>
+                            {u.name} ({u.code})
+                          </option>
+                        ))}
+                        <option value="CM">All Churches (CM)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Component</label>
+                      <select
+                        value={linkTargetView}
+                        onChange={(e) =>
+                          setLinkTargetView(e.target.value as ShareableComponentLink["targetView"])
+                        }
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {componentOptions.map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Display Label</label>
+                      <input
+                        type="text"
+                        value={linkLabel}
+                        onChange={(e) => setLinkLabel(e.target.value)}
+                        placeholder={`${linkChurch} Sunday Attendance`}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Constant Slug</label>
+                      <input
+                        type="text"
+                        value={linkSlug}
+                        onChange={(e) => setLinkSlug(e.target.value)}
+                        placeholder={`${linkChurch.toLowerCase()}-${linkTargetView.toLowerCase()}`}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Permitted User Roles */}
+                  <div>
+                    <div className="text-[11px] font-bold text-slate-600 mb-1.5">
+                      Permitted Roles (still bounded by each user's access rights)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {roleOptions.map((r) => {
+                        const active = linkAllowedRoles.includes(r.id);
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => handleToggleRole(r.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                              active
+                                ? "bg-indigo-600 text-white border-indigo-600"
+                                : "bg-white text-slate-500 border-slate-200 hover:border-indigo-300"
+                            }`}
+                          >
+                            {r.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                    {linkTargetView === "ATTENDANCE" ? (
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={linkAutoFocusSunday}
+                          onChange={(e) => setLinkAutoFocusSunday(e.target.checked)}
+                          className="rounded text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span>Open directly on the current Sunday session</span>
+                      </label>
+                    ) : (
+                      <span className="text-[11px] text-slate-500">
+                        Opens {componentOptions.find((c) => c.value === linkTargetView)?.label} scoped to {linkChurch}.
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleSaveShareLink}
+                      className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 self-start sm:self-center"
+                    >
+                      <Plus size={14} />
+                      <span>{editingLinkId ? "Update Link" : "Create Link"}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Configured Links List */}
+                {shareLinks.length === 0 ? (
+                  <div className="p-6 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-400">
+                    No direct access links configured yet. Use "Generate Sunday Attendance Links" or create a custom link above.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {shareLinks.map((lnk) => {
+                      const fullUrl = `${origin}/?link=${encodeURIComponent(lnk.slug)}`;
+                      const compLabel =
+                        componentOptions.find((c) => c.value === lnk.targetView)?.label || lnk.targetView;
+
+                      return (
+                        <div
+                          key={lnk.id}
+                          className={`p-3.5 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            lnk.isActive
+                              ? "bg-white border-slate-200 hover:border-indigo-200"
+                              : "bg-slate-50/70 border-slate-200/70 opacity-75"
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-extrabold text-xs sm:text-sm text-slate-900">
+                                {lnk.label}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-extrabold uppercase">
+                                {lnk.church}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                                {compLabel}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  lnk.isActive
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                {lnk.isActive ? "Active" : "Paused"}
+                              </span>
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-500 break-all">
+                              {fullUrl}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleCopyLink(lnk)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                                copiedLinkId === lnk.id
+                                  ? "bg-emerald-600 text-white border-emerald-600"
+                                  : "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200"
+                              }`}
+                            >
+                              {copiedLinkId === lnk.id ? <Check size={13} /> : <Copy size={13} />}
+                              <span>{copiedLinkId === lnk.id ? "Copied" : "Copy"}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = shareLinks.map((item) =>
+                                  item.id === lnk.id ? { ...item, isActive: !item.isActive } : item,
+                                );
+                                applyComponentSetting({ shareLinks: updated });
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                            >
+                              {lnk.isActive ? "Pause" : "Enable"}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLinkId(lnk.id);
+                                setLinkLabel(lnk.label);
+                                setLinkChurch(lnk.church);
+                                setLinkTargetView(lnk.targetView);
+                                setLinkSlug(lnk.slug);
+                                setLinkAllowedRoles(lnk.allowedRoles || []);
+                                setLinkAutoFocusSunday(lnk.autoFocusSunday !== false);
+                              }}
+                              className="p-1.5 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                              title="Edit link"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const updated = shareLinks.filter((item) => item.id !== lnk.id);
+                                applyComponentSetting({ shareLinks: updated });
+                              }}
+                              className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                              title="Delete link"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           );

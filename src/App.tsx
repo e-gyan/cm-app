@@ -4,7 +4,7 @@ import { subscribeToData, loadData, getInstantData, markNotificationRead, clearN
 import { isDemoMode } from "./services/demoData";
 import { sanitizeUserForStorage } from "./services/securityService";
 import { verifyPasscode } from "./services/storageService";
-import { AppData, Church, Member, MemberStatus, MemberType, Role, Notification as AppNotification } from "./types";
+import { AppData, Church, Member, MemberStatus, MemberType, Role, Notification as AppNotification, ShareableComponentLink } from "./types";
 import Dashboard from "./components/Dashboard";
 import AttendanceTaker from "./components/AttendanceTaker";
 import ReportExport from "./components/ReportExport";
@@ -49,6 +49,7 @@ import { APP_VERSION } from "./version";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ModalPortal } from "./components/ModalPortal";
 import { SmoothHorizontalMenu } from "./components/SmoothHorizontalMenu";
+import { AppLogoSlot } from "./components/AppLogoSlot";
 import { SUITE_APPS } from "./config/suiteApps";
 import {
   AppSuiteSwitcherButton,
@@ -1059,6 +1060,113 @@ const App: React.FC = () => {
     return list;
   }, [currentUser, showDashboard, showAttendance, showMembers, showAnalytics, showOutreach, showFinances, showReports, showSettings]);
 
+  // Extract constant shareable church link slug from URL (?link=<slug> or /l/<slug>)
+  const [pendingShareSlug, setPendingShareSlug] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromQuery = params.get("link")?.trim();
+      if (fromQuery) {
+        sessionStorage.setItem("cm_pending_share_link", fromQuery);
+        return fromQuery;
+      }
+      const pathMatch = /^\/l\/([a-zA-Z0-9_-]+)\/?$/.exec(window.location.pathname);
+      if (pathMatch?.[1]) {
+        sessionStorage.setItem("cm_pending_share_link", pathMatch[1]);
+        return pathMatch[1];
+      }
+      return sessionStorage.getItem("cm_pending_share_link");
+    } catch {
+      return null;
+    }
+  });
+
+  const pendingShareLinkObj = useMemo<ShareableComponentLink | undefined>(() => {
+    if (!pendingShareSlug) return undefined;
+    return (data.settings?.shareLinks || []).find(
+      (l) => l.slug.toLowerCase() === pendingShareSlug.toLowerCase(),
+    );
+  }, [pendingShareSlug, data.settings?.shareLinks]);
+
+  const appliedShareSlugRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!currentUser || !pendingShareSlug) return;
+    if (appliedShareSlugRef.current === `${currentUser.id}::${pendingShareSlug}`) return;
+
+    const links = data.settings?.shareLinks || [];
+    const matched = links.find(
+      (l) => l.slug.toLowerCase() === pendingShareSlug.toLowerCase(),
+    );
+
+    // Wait briefly if settings haven't loaded shareLinks yet
+    if (!matched) {
+      return;
+    }
+
+    appliedShareSlugRef.current = `${currentUser.id}::${pendingShareSlug}`;
+    try {
+      sessionStorage.removeItem("cm_pending_share_link");
+    } catch {
+      // ignore
+    }
+
+    if (!matched.isActive) {
+      triggerMobileFriendlyAlert("Share Link Paused", `"${matched.label}" is currently disabled by an administrator.`);
+      return;
+    }
+
+    const viewMap: Record<ShareableComponentLink["targetView"], View> = {
+      DASHBOARD: View.DASHBOARD,
+      ATTENDANCE: View.ATTENDANCE,
+      MEMBERS: View.MEMBERS,
+      OUTREACH: View.OUTREACH,
+      ANALYTICS: View.ANALYTICS,
+      FINANCES: View.FINANCES,
+      EXPORT: View.EXPORT,
+      SETTINGS: View.SETTINGS,
+    };
+    const targetView = viewMap[matched.targetView] || View.ATTENDANCE;
+    const userRole = currentUser.role || "NONE";
+    const roleAllowedByLink =
+      isSuperAdminUser ||
+      !matched.allowedRoles ||
+      matched.allowedRoles.length === 0 ||
+      matched.allowedRoles.includes(userRole);
+    const roleHasComponentRight = allowedViews.includes(targetView);
+
+    if (!roleAllowedByLink || !roleHasComponentRight) {
+      triggerMobileFriendlyAlert(
+        "Access Restricted",
+        `Your current role does not have permission to open "${matched.label}".`,
+      );
+      return;
+    }
+
+    // Apply church and optional branch scope
+    if (matched.church) {
+      setActiveChurch(matched.church as Church);
+    }
+    if (matched.branchId) {
+      setActiveBranchId(matched.branchId);
+    }
+    setActiveSuiteApp("cm-app");
+    setCurrentView(targetView);
+    setPendingShareSlug(null);
+
+    triggerMobileFriendlyAlert(
+      matched.label,
+      `Opened ${matched.church === "CM" ? "All Churches" : `${matched.church} Church`} — ${targetView}.`,
+    );
+  }, [
+    currentUser,
+    pendingShareSlug,
+    data.settings?.shareLinks,
+    allowedViews,
+    isSuperAdminUser,
+    triggerMobileFriendlyAlert,
+  ]);
+
   useEffect(() => {
     if (currentUser && allowedViews.length > 0 && !allowedViews.includes(currentView)) {
       setCurrentView(allowedViews[0]);
@@ -1082,7 +1190,12 @@ const App: React.FC = () => {
   }
 
   if (!currentUser) {
-    return <Login onLogin={handleLogin} />;
+    return (
+      <Login
+        onLogin={handleLogin}
+        pendingLinkLabel={pendingShareLinkObj?.isActive ? pendingShareLinkObj.label : undefined}
+      />
+    );
   }
 
   const NavItem = ({
@@ -1278,13 +1391,8 @@ const App: React.FC = () => {
           <div
             className={`flex items-center gap-3 mb-10 ${isSidebarCollapsed ? "justify-center" : "px-1"}`}
           >
-            <div
-              className={`
-                w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold shrink-0 shadow-md transition-colors duration-300
-                bg-indigo-600 shadow-indigo-200
-            `}
-            >
-              {activeChurch === "CM" ? "CMD" : activeChurch.substring(0, 2)}
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-md shadow-indigo-200/70 overflow-hidden">
+              <AppLogoSlot size={40} />
             </div>
             {!isSidebarCollapsed && (
               <div className="overflow-hidden whitespace-nowrap animate-in slide-in-from-left-2 duration-300">
@@ -1530,13 +1638,8 @@ const App: React.FC = () => {
         <header className="bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 py-3 md:hidden flex items-center justify-between sticky top-0 z-30">
           {/* Brand */}
           <div className="flex items-center gap-3">
-            <div
-              className={`
-                    w-9 h-9 rounded-xl flex items-center justify-center text-white font-bold text-sm shadow-sm
-                    bg-indigo-600
-                 `}
-            >
-              {activeChurch === "CM" ? "CMD" : activeChurch.substring(0, 2)}
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
+              <AppLogoSlot size={36} />
             </div>
             <div className="text-left">
               <h1 className="font-bold text-slate-800 text-sm leading-tight flex items-baseline gap-2">

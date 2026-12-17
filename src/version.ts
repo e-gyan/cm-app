@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.17.0";
-export const APP_RELEASE_NAME = "Dynamic Builder Church Birthdays and Secure Drive Photo Archive";
+export const APP_VERSION = "1.18.0";
+export const APP_RELEASE_NAME = "Minimalist Brand Identity, Abstract Login, and Church Direct Links";
 export const APP_BUILD_DATE = "2026-12-17";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.18.0",
+    date: "2026-12-17",
+    title: "Minimalist Brand Identity, Abstract Login, and Church Direct Links",
+    badge: "Current Release",
+    changes: [
+      "Redesigned the application logo as an artistic minimalist sanctuary arch and shepherd embrace mark and applied it across PWA icons, favicon, Login, Desktop Sidebar, and Mobile Header.",
+      "Replaced the Login screen background with an abstract purpose-driven SVG composition featuring sanctuary arches, ascending growth curves, and warm guiding light.",
+      "Added Church Direct Access Links in Settings so admins can create, edit, pause, and copy constant per-church URLs (such as Sunday Attendance) that enforce user role permissions on open.",
+    ],
+  },
+  {
     version: "1.17.0",
     date: "2026-12-17",
     title: "Dynamic Builder Church Birthdays and Secure Drive Photo Archive",
-    badge: "Current Release",
     changes: [
       "Structured Dynamic Builder Birthdays for both shepherds and children per selected date period, grouped cleanly by church with full name and formatted birthdate.",
       "Preserved EXIF-stripped original Photo Studio captures in both the database (Cloud Storage and Firestore fallback) and Google Drive under Drive\\church-related\\Church Attendance App Pictures\\ (Shepherds\\ and Children\\{I|K|LJ|UJ}\\).",
