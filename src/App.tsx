@@ -1182,6 +1182,7 @@ const App: React.FC = () => {
     const lockedBranchId = matchedDirectLink.branchId || "ALL";
     const isZoneScope = lockedBranchId.startsWith("ZONE:");
     const isAllBranchScope = lockedBranchId === "ALL" || !lockedBranchId;
+    const strictOnly = matchedDirectLink.strictComponentOnly !== false;
     const defaultRoleForScope = isAllBranchScope
       ? "DIRECTORATE_HEAD"
       : isZoneScope
@@ -1189,8 +1190,11 @@ const App: React.FC = () => {
         : lockedChurch === "CM"
           ? "BRANCH_COORDINATOR"
           : "TEACHER";
-    const safeLinkRole =
-      matchedDirectLink.allowedRoles?.find((r) => r !== "SUPER_ADMIN") || defaultRoleForScope;
+    // When strictComponentOnly is enabled (default), use a dedicated synthetic role so ONLY
+    // the configured component and subcomponents are shown regardless of any role's standard rights.
+    const safeLinkRole = strictOnly
+      ? `DIRECT_LINK_${matchedDirectLink.id}`
+      : matchedDirectLink.allowedRoles?.find((r) => r !== "SUPER_ADMIN") || defaultRoleForScope;
     const directLinkUser: Member = {
       id: `direct-link-${matchedDirectLink.id}`,
       name: matchedDirectLink.label,
@@ -1225,7 +1229,11 @@ const App: React.FC = () => {
         ...data.settings,
         permissions: {
           ...(data.settings?.permissions || {}),
-          [safeLinkRole]: effectiveLinkPerms,
+          ...(strictOnly
+            ? { [safeLinkRole]: effectiveLinkPerms }
+            : configuredSubfeatures.length > 0
+              ? { [safeLinkRole]: effectiveLinkPerms }
+              : {}),
         },
       },
     };

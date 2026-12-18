@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.18.2";
-export const APP_RELEASE_NAME = "Direct Link Branch Scope and Subcomponent Controls";
-export const APP_BUILD_DATE = "2026-12-17";
+export const APP_VERSION = "1.18.3";
+export const APP_RELEASE_NAME = "Instant Settings Navigation and Strict Component-Only Links";
+export const APP_BUILD_DATE = "2026-12-18";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.18.3",
+    date: "2026-12-18",
+    title: "Instant Settings Navigation and Strict Component-Only Links",
+    badge: "Current Release",
+    changes: [
+      "Added a 'Show only selected component and subcomponents regardless of user rights' toggle (enabled by default) when creating or editing Church Direct Access Links, using an isolated link role so only the chosen component and subcomponents appear.",
+      "Restructured Components and Attendance in Settings with an instant horizontal section switcher (Attendance Rules, Status Automation, Direct Links, Drive Archive, Notifications, Role Categories, and View All) to eliminate scrolling.",
+    ],
+  },
   {
     version: "1.18.2",
     date: "2026-12-17",
     title: "Direct Link Branch Scope and Subcomponent Controls",
-    badge: "Current Release",
     changes: [
       "Added Branch and Zone scope selection to Church Direct Access Links (highlighting All Branches, Zone, or specific Branch when All Churches is selected, bounded by the creating user's access rights).",
       "Added granular Subcomponent toggles per component in Settings and enforced them automatically inside credential-free Direct Link sessions via scoped permission overrides.",

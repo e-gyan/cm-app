@@ -250,6 +250,8 @@ export interface ShareableComponentLink {
     | "EXPORT"
     | "SETTINGS";
   allowedSubfeatures?: string[]; // Granular subfeature IDs from APP_FEATURES_REGISTRY (empty = all)
+  /** When true (default), strictly shows ONLY the selected component and subcomponents regardless of user role permissions */
+  strictComponentOnly?: boolean;
   allowedRoles: string[];
   autoFocusSunday?: boolean;
   isActive: boolean;

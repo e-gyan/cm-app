@@ -230,7 +230,36 @@ const Settings: React.FC<SettingsProps> = ({
     "SUPER_ADMIN",
   ]);
   const [linkAutoFocusSunday, setLinkAutoFocusSunday] = useState<boolean>(true);
+  const [linkStrictComponentOnly, setLinkStrictComponentOnly] = useState<boolean>(true);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [activeComponentSection, setActiveComponentSection] = useState<
+    "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES" | "ALL"
+  >(() => {
+    try {
+      const saved = sessionStorage.getItem("cm_settings_component_section");
+      if (
+        saved === "ATTENDANCE" ||
+        saved === "STATUS_RULES" ||
+        saved === "DIRECT_LINKS" ||
+        saved === "DRIVE_ARCHIVE" ||
+        saved === "NOTIFICATIONS" ||
+        saved === "ROLE_CATEGORIES" ||
+        saved === "ALL"
+      ) {
+        return saved;
+      }
+    } catch {}
+    return "ATTENDANCE";
+  });
+
+  const handleSelectComponentSection = (
+    sec: "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES" | "ALL",
+  ) => {
+    setActiveComponentSection(sec);
+    try {
+      sessionStorage.setItem("cm_settings_component_section", sec);
+    } catch {}
+  };
 
   useEffect(() => {
     getDriveArchiveStatus().then((st) => {
@@ -620,19 +649,67 @@ const Settings: React.FC<SettingsProps> = ({
       applyComponentSetting({ attendanceDays: nextDays });
     };
 
+    const showCompSec = (
+      sec: "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES",
+    ) => activeComponentSection === "ALL" || activeComponentSection === sec;
+
+    const componentSections: Array<{
+      id: "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES" | "ALL";
+      label: string;
+      icon: React.ElementType;
+    }> = [
+      { id: "ATTENDANCE", label: "Attendance Rules", icon: CalendarCheck },
+      { id: "STATUS_RULES", label: "Status Automation", icon: Activity },
+      { id: "DIRECT_LINKS", label: "Direct Links", icon: Link2 },
+      { id: "DRIVE_ARCHIVE", label: "Drive Archive", icon: Cloud },
+      { id: "NOTIFICATIONS", label: "Notifications", icon: Bell },
+      { id: "ROLE_CATEGORIES", label: "Role Categories", icon: Users },
+      { id: "ALL", label: "View All", icon: Layers },
+    ];
+
     return (
       <div className="space-y-6">
-        <div className="border-b border-slate-100 pb-4">
-          <h3 className="font-extrabold text-lg text-slate-800 flex items-center gap-2">
-            <Layers className="text-indigo-600" size={22} />
-            Components and Attendance
-          </h3>
-          <p className="text-xs text-slate-500 font-medium mt-1">
-            Set FNF rules, attendance days, badge display, and alerts.
-          </p>
+        <div className="border-b border-slate-100 pb-4 space-y-3">
+          <div>
+            <h3 className="font-extrabold text-lg text-slate-800 flex items-center gap-2">
+              <Layers className="text-indigo-600" size={22} />
+              Components and Attendance
+            </h3>
+            <p className="text-xs text-slate-500 font-medium mt-1">
+              Jump directly to any policy, link, archive, or notification module.
+            </p>
+          </div>
+
+          <SmoothHorizontalMenu
+            storageKey="settings_components_subnav"
+            activeId={activeComponentSection}
+            className="flex items-center gap-1.5 pb-1"
+          >
+            {componentSections.map((sec) => {
+              const IconComp = sec.icon;
+              const isAct = activeComponentSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  data-menu-id={sec.id}
+                  onClick={() => handleSelectComponentSection(sec.id)}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border shrink-0 ${
+                    isAct
+                      ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
+                  }`}
+                >
+                  <IconComp size={14} />
+                  <span>{sec.label}</span>
+                </button>
+              );
+            })}
+          </SmoothHorizontalMenu>
         </div>
 
         {/* 1. First Timers and FNFs Policy */}
+        {showCompSec("ATTENDANCE") && (
         <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -740,9 +817,10 @@ const Settings: React.FC<SettingsProps> = ({
             Updates apply immediately across the app.
           </div>
         </div>
+        )}
 
         {/* Role Categories Manager */}
-        {(() => {
+        {showCompSec("ROLE_CATEGORIES") && (() => {
           const roleCategories = getEffectiveRoleCategories(localSettings);
           const saveRoleCategories = (next: RoleCategoryConfig[]) => {
             applyComponentSetting({ roleCategories: next });
@@ -953,6 +1031,8 @@ const Settings: React.FC<SettingsProps> = ({
         })()}
 
         {/* Attendance Days */}
+        {showCompSec("ATTENDANCE") && (
+        <>
         <div className="bg-slate-50/70 p-5 rounded-2xl border border-slate-200/70 space-y-4">
           <div>
             <h4 className="font-bold text-base text-slate-800 flex items-center gap-2">
@@ -1254,9 +1334,11 @@ const Settings: React.FC<SettingsProps> = ({
             </div>
           );
         })()}
+        </>
+        )}
 
         {/* Attendance Status and Role Progression Automation */}
-        {(() => {
+        {showCompSec("STATUS_RULES") && (() => {
           const autoCfg = getEffectiveStatusAutomationConfig(localSettings);
           const updateAutoCfg = (patch: Partial<StatusAutomationConfig>) => {
             applyComponentSetting({
@@ -1466,7 +1548,7 @@ const Settings: React.FC<SettingsProps> = ({
         })()}
 
         {/* Church Direct Access Links (Constant Shareable Component URLs) */}
-        {(() => {
+        {showCompSec("DIRECT_LINKS") && (() => {
           const shareLinks = localSettings.shareLinks || [];
           const churchUnits = getEffectiveChurchConfigs(localSettings);
           const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -1601,6 +1683,7 @@ const Settings: React.FC<SettingsProps> = ({
               "SUPER_ADMIN",
             ]);
             setLinkAutoFocusSunday(true);
+            setLinkStrictComponentOnly(true);
           };
 
           const handleSaveShareLink = () => {
@@ -1643,6 +1726,7 @@ const Settings: React.FC<SettingsProps> = ({
                       branchId: effectiveBranch,
                       targetView: linkTargetView,
                       allowedSubfeatures: linkAllowedSubfeatures,
+                      strictComponentOnly: linkStrictComponentOnly,
                       allowedRoles: linkAllowedRoles,
                       autoFocusSunday: linkTargetView === "ATTENDANCE" ? linkAutoFocusSunday : false,
                       updatedAt: nowIso,
@@ -1658,6 +1742,7 @@ const Settings: React.FC<SettingsProps> = ({
                 branchId: effectiveBranch,
                 targetView: linkTargetView,
                 allowedSubfeatures: linkAllowedSubfeatures,
+                strictComponentOnly: linkStrictComponentOnly,
                 allowedRoles: linkAllowedRoles,
                 autoFocusSunday: linkTargetView === "ATTENDANCE" ? linkAutoFocusSunday : false,
                 isActive: true,
@@ -1916,30 +2001,53 @@ const Settings: React.FC<SettingsProps> = ({
                     </div>
                   )}
 
-                  {/* Effective Role Level for Link */}
-                  <div>
-                    <div className="text-[11px] font-bold text-slate-600 mb-1.5">
-                      Link Role Scope (applied inside the locked component without login)
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {roleOptions.map((r) => {
-                        const active = linkAllowedRoles.includes(r.id);
-                        return (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => handleToggleRole(r.id)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                              active
-                                ? "bg-indigo-600 text-white border-indigo-600"
-                                : "bg-white text-slate-500 border-slate-200 hover:border-indigo-300"
-                            }`}
-                          >
-                            {r.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                  {/* Strict Component and Subcomponent-Only Mode Toggle */}
+                  <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={linkStrictComponentOnly}
+                        onChange={(e) => setLinkStrictComponentOnly(e.target.checked)}
+                        className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <div className="text-xs">
+                        <div className="font-bold text-slate-800">
+                          Show only selected component and subcomponents regardless of user rights
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {linkStrictComponentOnly
+                            ? "Link grants exact access to the selected component and subcomponents only, independent of role permission tables."
+                            : "Link applies the selected role's permission profile inside this component."}
+                        </div>
+                      </div>
+                    </label>
+
+                    {!linkStrictComponentOnly && (
+                      <div className="pt-2 border-t border-slate-100">
+                        <div className="text-[11px] font-bold text-slate-600 mb-1.5">
+                          Role Permission Profile
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {roleOptions.map((r) => {
+                            const active = linkAllowedRoles.includes(r.id);
+                            return (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => handleToggleRole(r.id)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                  active
+                                    ? "bg-indigo-600 text-white border-indigo-600"
+                                    : "bg-white text-slate-500 border-slate-200 hover:border-indigo-300"
+                                }`}
+                              >
+                                {r.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
@@ -2058,6 +2166,7 @@ const Settings: React.FC<SettingsProps> = ({
                                 setLinkBranchId(lnk.branchId || "ALL");
                                 setLinkTargetView(lnk.targetView);
                                 setLinkAllowedSubfeatures(lnk.allowedSubfeatures || []);
+                                setLinkStrictComponentOnly(lnk.strictComponentOnly !== false);
                                 setLinkSlug(lnk.slug);
                                 setLinkAllowedRoles(lnk.allowedRoles || []);
                                 setLinkAutoFocusSunday(lnk.autoFocusSunday !== false);
@@ -2091,7 +2200,7 @@ const Settings: React.FC<SettingsProps> = ({
         })()}
 
         {/* Google Drive Photo Archive (Original Captures + Non-Destructive DB Sync) */}
-        {(() => {
+        {showCompSec("DRIVE_ARCHIVE") && (() => {
           const driveCfg = localSettings.drivePhotoArchive || {
             enabled: true,
             autoSyncOnCapture: true,
@@ -2271,7 +2380,7 @@ const Settings: React.FC<SettingsProps> = ({
         })()}
 
         {/* 5. Mobile PWA & Notification Accountability Parameters */}
-        {(() => {
+        {showCompSec("NOTIFICATIONS") && (() => {
           const notifCfg = localSettings.notificationConfig || DEFAULT_SETTINGS.notificationConfig!;
           const updateNotifCfg = (patch: Partial<typeof notifCfg>) => {
             applyComponentSetting({
