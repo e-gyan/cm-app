@@ -1343,9 +1343,6 @@ const App: React.FC = () => {
                   {lockedScopeLabel}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium truncate">
-                Direct Access Mode · {syncStatus || "Ready"}
-              </p>
             </div>
           </div>
 
