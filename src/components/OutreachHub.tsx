@@ -3,6 +3,12 @@ import { generatePrayerSchedule, generateOutreachSchedule, updateSettings } from
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
+import { PastoralMessageDrafterModal } from "./PastoralMessageDrafterModal";
+import {
+  computeRetentionRadarAlerts,
+  RetentionRiskAlert,
+  PastoralScenario,
+} from "../services/retentionRadarService";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   AppData,
@@ -260,12 +266,22 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
   }, [data.members]);
 
   const [activeTab, setActiveTab] = useState<
-    "VISIT" | "PRAYER" | "CONNECT" | "TRACK"
+    "VISIT" | "PRAYER" | "CONNECT" | "RADAR" | "TRACK"
   >(() => {
     const saved = sessionStorage.getItem("outreach_activeTab");
     if (saved === "FOLLOW_UP") return "CONNECT";
     return (saved as any) || "VISIT";
   });
+
+  const [radarPriorityFilter, setRadarPriorityFilter] = useState<
+    "ALL" | "HIGH" | "MEDIUM" | "WATCH"
+  >("ALL");
+  const [drafterContext, setDrafterContext] = useState<{
+    member: Member;
+    scenario: PastoralScenario;
+    missedCount: number;
+    siblingNames: string[];
+  } | null>(null);
 
   useEffect(() => {
     sessionStorage.setItem("outreach_activeTab", activeTab);
@@ -1690,16 +1706,37 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
 
   const isSuperAdmin = isSuperAdminUser(currentUser);
 
+  const effectiveRadarChurch =
+    isAdmin && filterChurch !== "ALL" ? filterChurch : activeChurch;
+
+  const retentionAlerts = useMemo<RetentionRiskAlert[]>(() => {
+    return computeRetentionRadarAlerts({
+      data,
+      activeChurch: effectiveRadarChurch,
+      activeBranchId,
+      currentUser,
+    });
+  }, [data, effectiveRadarChurch, activeBranchId, currentUser]);
+
   const visibleOutreachTabs = useMemo(() => {
-    const all: { id: "VISIT" | "PRAYER" | "CONNECT" | "TRACK"; label: string; icon: any; badge?: number }[] = [
+    const all: { id: "VISIT" | "PRAYER" | "CONNECT" | "RADAR" | "TRACK"; label: string; icon: any; badge?: number }[] = [
       { id: "VISIT", label: "Visits", icon: MapPin },
       { id: "PRAYER", label: "Prayer", icon: Heart },
       { id: "CONNECT", label: "Members", icon: Phone, badge: connectList.length },
+      { id: "RADAR", label: "Radar", icon: Activity, badge: retentionAlerts.length },
       { id: "TRACK", label: "Progress", icon: BarChart2 },
     ];
     if (isSuperAdmin || currentUser.role === "ADMIN") return all;
-    return all.filter((tab) => hasRoleSubfeature(data, currentUser.role || "", "Outreach", tab.id));
-  }, [data, currentUser.role, isSuperAdmin, connectList.length]);
+    return all.filter((tab) => {
+      if (tab.id === "RADAR") {
+        return (
+          hasRoleSubfeature(data, currentUser.role || "", "Outreach", "CONNECT") ||
+          hasRoleSubfeature(data, currentUser.role || "", "Outreach", "TRACK")
+        );
+      }
+      return hasRoleSubfeature(data, currentUser.role || "", "Outreach", tab.id);
+    });
+  }, [data, currentUser.role, isSuperAdmin, connectList.length, retentionAlerts.length]);
 
   useEffect(() => {
     if (visibleOutreachTabs.length > 0 && !visibleOutreachTabs.some((t) => t.id === activeTab)) {
@@ -2397,6 +2434,176 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
       })()}
 
       {/* TRACKING TAB */}
+      {/* EARLY-WARNING RETENTION RADAR TAB */}
+      {activeTab === "RADAR" && (() => {
+        const highCount = retentionAlerts.filter((a) => a.priority === "HIGH").length;
+        const medCount = retentionAlerts.filter((a) => a.priority === "MEDIUM").length;
+        const watchCount = retentionAlerts.filter((a) => a.priority === "WATCH").length;
+
+        const allPriorityPills: Array<{
+          id: "ALL" | "HIGH" | "MEDIUM" | "WATCH";
+          label: string;
+          count: number;
+        }> = [
+          { id: "ALL", label: "All Flagged", count: retentionAlerts.length },
+          { id: "HIGH", label: "High Priority", count: highCount },
+          { id: "MEDIUM", label: "Medium", count: medCount },
+          { id: "WATCH", label: "Watch", count: watchCount },
+        ];
+        const priorityPills = allPriorityPills.filter((p) => p.id === "ALL" || p.count > 0);
+
+        const activePri = priorityPills.some((p) => p.id === radarPriorityFilter)
+          ? radarPriorityFilter
+          : "ALL";
+
+        const filteredAlerts =
+          activePri === "ALL"
+            ? retentionAlerts
+            : retentionAlerts.filter((a) => a.priority === activePri);
+
+        return (
+          <div className="space-y-4 animate-in fade-in slide-in-from-bottom-2">
+            <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-100 shadow-sm space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                    <Activity size={18} className="text-indigo-600" />
+                    Early-Warning Retention Radar
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Flags early drop-off patterns before children become inconsistent or inactive. Works online and offline.
+                  </p>
+                </div>
+                <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 self-start sm:self-center">
+                  {retentionAlerts.length} {retentionAlerts.length === 1 ? "Child Flagged" : "Children Flagged"}
+                </span>
+              </div>
+
+              {retentionAlerts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {priorityPills.map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setRadarPriorityFilter(pill.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                        activePri === pill.id
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                          : "bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300"
+                      }`}
+                    >
+                      {pill.label} ({pill.count})
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {filteredAlerts.length === 0 ? (
+              <div className="bg-white rounded-3xl border border-dashed border-emerald-200 p-8 text-center space-y-2">
+                <CheckCircle2 size={32} className="mx-auto text-emerald-500" />
+                <h4 className="font-extrabold text-slate-800 text-sm sm:text-base">
+                  No Early-Warning Drop-Offs Detected
+                </h4>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Attendance patterns look steady across this scope. Active vacation periods are automatically respected.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {filteredAlerts.map((alert) => {
+                  const badgeStyle =
+                    alert.priority === "HIGH"
+                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      : alert.priority === "MEDIUM"
+                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                        : "bg-sky-50 text-sky-700 border-sky-200";
+                  const phone = alert.member.parentPhone || alert.member.phone;
+
+                  return (
+                    <div
+                      key={alert.member.id}
+                      className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 flex flex-col justify-between gap-3 hover:border-indigo-200 transition-colors"
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-extrabold text-sm text-slate-900 truncate">
+                                {alert.member.name}
+                              </h4>
+                              {alert.member.assignedChurch && (
+                                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                                  {alert.member.assignedChurch}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Shepherd: <span className="font-semibold text-slate-700">{alert.assignedShepherdName}</span>
+                              {alert.lastPresentDate ? ` · Last seen ${formatDateDDMMYYYY(alert.lastPresentDate)}` : ""}
+                            </p>
+                          </div>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border shrink-0 ${badgeStyle}`}>
+                            {alert.priority}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1">
+                          {alert.signals.map((sig, idx) => (
+                            <div
+                              key={`${sig.type}-${idx}`}
+                              className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-100 px-2.5 py-1.5 rounded-xl flex items-center gap-2"
+                            >
+                              <AlertCircle size={13} className="text-amber-500 shrink-0" />
+                              <span>{sig.label}</span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          <span className="font-bold text-slate-700">Suggested:</span> {alert.recommendedAction}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrafterContext({
+                              member: alert.member,
+                              scenario: alert.defaultScenario,
+                              missedCount: alert.consecutiveMissedSundays,
+                              siblingNames: alert.siblingNames,
+                            })
+                          }
+                          className="flex-1 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                        >
+                          <MessageSquare size={14} />
+                          <span>Draft Check-In</span>
+                        </button>
+                        {phone && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleTrackCall(alert.member, "Call");
+                              window.location.href = `tel:${phone}`;
+                            }}
+                            className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0"
+                          >
+                            <Phone size={14} />
+                            <span>Call</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {activeTab === "TRACK" &&
         (() => {
           const isTeacher =
@@ -3486,16 +3693,35 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
 
             <div className="flex flex-col gap-3">
               <button
+                type="button"
+                onClick={() => {
+                  const target = messageTarget;
+                  const matchedAlert = retentionAlerts.find((a) => a.member.id === target.id);
+                  setMessageTarget(null);
+                  setDrafterContext({
+                    member: target,
+                    scenario:
+                      matchedAlert?.defaultScenario ||
+                      (target.type === MemberType.VISITOR ? "FIRST_TIMER_WELCOME" : "MISSED_STREAK"),
+                    missedCount: matchedAlert?.consecutiveMissedSundays || 2,
+                    siblingNames: matchedAlert?.siblingNames || [],
+                  });
+                }}
+                className="flex items-center justify-center gap-2 w-full p-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl transition-colors font-bold shadow-sm"
+              >
+                <MessageSquare size={18} /> Draft Pastoral Message (Zero-PII)
+              </button>
+              <button
                 onClick={() => confirmMessageMethod("whatsapp")}
                 className="flex items-center justify-center gap-2 w-full p-4 bg-green-50 hover:bg-green-100 text-green-700 rounded-2xl transition-colors font-bold"
               >
-                <MessageSquare size={18} /> WhatsApp
+                <MessageSquare size={18} /> Open Blank WhatsApp
               </button>
               <button
                 onClick={() => confirmMessageMethod("sms")}
                 className="flex items-center justify-center gap-2 w-full p-4 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-2xl transition-colors font-bold"
               >
-                <MessageSquare size={18} /> SMS
+                <MessageSquare size={18} /> Open SMS
               </button>
               <button
                 onClick={() => setMessageTarget(null)}
@@ -3507,6 +3733,15 @@ const OutreachHub: React.FC<OutreachHubProps> = ({
           </div>
         </ModalPortal>
       )}
+      <PastoralMessageDrafterModal
+        isOpen={Boolean(drafterContext)}
+        onClose={() => setDrafterContext(null)}
+        member={drafterContext?.member || null}
+        shepherdName={formatMemberDisplayName(currentUser)}
+        initialScenario={drafterContext?.scenario}
+        missedCount={drafterContext?.missedCount}
+        siblingNames={drafterContext?.siblingNames}
+      />
       {editingMember && (
         <ModalPortal onClose={() => setEditingMember(null)}>
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md max-h-[90dvh] overflow-y-auto animate-in zoom-in-95 duration-200">

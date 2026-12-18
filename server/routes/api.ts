@@ -151,6 +151,65 @@ apiRouter.post(
   },
 );
 
+// Zero-PII Pastoral Follow-Up Template Drafter (accepts ONLY enum metadata — never names or phones)
+apiRouter.post("/draft-pastoral-message", aiRateLimiter, async (req, res) => {
+  const allowedScenarios = new Set([
+    "MISSED_STREAK",
+    "FIRST_TIMER_WELCOME",
+    "POST_VACATION",
+    "SIBLING_CHECKIN",
+    "BIRTHDAY_GREETING",
+  ]);
+  const allowedTones = new Set(["WARM", "CONCISE", "PRAYERFUL"]);
+
+  const { scenario, tone, missedCount, isSiblingGroup } = req.body || {};
+  if (!allowedScenarios.has(scenario) || !allowedTones.has(tone)) {
+    res.status(400).json({ error: "Invalid scenario or tone." });
+    return;
+  }
+
+  const safeMissed = Number.isFinite(Number(missedCount))
+    ? Math.max(0, Math.min(52, Math.round(Number(missedCount))))
+    : 2;
+
+  const scenarioContext: Record<string, string> = {
+    MISSED_STREAK: `A child has missed ${safeMissed} consecutive Sundays. Check in warmly on the family and invite them back this Sunday.`,
+    FIRST_TIMER_WELCOME:
+      "A child visited Children's Ministry for the first time recently. Thank the parent and warmly invite the child back this Sunday.",
+    POST_VACATION:
+      "A family recently returned from an excused vacation break. Welcome them back warmly and invite the child to join this Sunday.",
+    SIBLING_CHECKIN: `Multiple siblings from the same household have missed ${safeMissed} consecutive Sundays together. Check in warmly on the whole household.`,
+    BIRTHDAY_GREETING:
+      "It is a child's birthday week. Send a joyful, encouraging birthday greeting from Children's Ministry.",
+  };
+
+  const prompt = [
+    "Write ONE short WhatsApp/SMS message (2 to 3 sentences, under 320 characters) from a Children's Ministry shepherd to a parent.",
+    `Scenario: ${scenarioContext[scenario]}`,
+    `Tone: ${tone.toLowerCase()}.`,
+    isSiblingGroup ? "Refer naturally to [Child] and the household." : "",
+    "CRITICAL RULES:",
+    "- Use ONLY these exact placeholders: [Parent], [Child], [Church], [Shepherd]. Do NOT invent any real names.",
+    "- Write 'and' instead of '&'.",
+    "- Output ONLY the message text with no quotes, markdown, or explanation.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  try {
+    const ai = getGenAI();
+    const response = await ai.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: prompt,
+    });
+    const template = (response.text || "").trim().replace(/^["']|["']$/g, "");
+    res.json({ template });
+  } catch (e: any) {
+    console.error("Pastoral draft error:", e?.code || e?.name || "AI_ERROR");
+    res.status(500).json({ error: "Could not draft message right now." });
+  }
+});
+
 // Google Drive Archive Status (authenticated session required, exposes no secrets)
 apiRouter.get("/drive/status", driveRateLimiter, (req, res) => {
   const session = verifySessionCookie(req.headers.cookie);

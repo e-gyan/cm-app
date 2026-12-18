@@ -1,10 +1,15 @@
 import React, { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { AppData, MemberType, MemberStatus, type Church, Member, isFnfMember, isVisitorMember, isFnfCombined, AppSettings } from "../types";
-import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel } from "../lib/teacherDivision";
+import { calculateChurchDivisions, matchesScope, getScopeDisplayLabel, formatMemberDisplayName } from "../lib/teacherDivision";
 import { updateTargets } from "../services/storageService";
 import { isSundayAttendance, isBirthdayThisWeek, extractBirthMonthDay } from "../lib/dateUtils";
 import { ModalPortal } from "./ModalPortal";
+import { PastoralMessageDrafterModal } from "./PastoralMessageDrafterModal";
+import {
+  computeRetentionRadarAlerts,
+  RetentionRiskAlert,
+} from "../services/retentionRadarService";
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -54,6 +59,8 @@ import {
   Phone,
   PartyPopper,
   Gift,
+  MessageSquare,
+  AlertCircle,
 } from "lucide-react";
 
 interface DashboardProps {
@@ -192,8 +199,9 @@ const CustomChartTooltip = ({ active, payload, label }: any) => {
 const AdminDashboard: React.FC<{
   data: AppData;
   activeBranchId?: string;
+  currentUser?: Member;
   onUpdateTargets?: () => void;
-}> = ({ data, activeBranchId, onUpdateTargets }) => {
+}> = ({ data, activeBranchId, currentUser, onUpdateTargets }) => {
   // Dynamic church list from settings
   const churches: Church[] = Array.isArray(data.settings?.churches) ? data.settings?.churches : ["UJ", "LJ", "K", "I", "N"];
   const [isTargetModalOpen, setIsTargetModalOpen] = useState(false);
@@ -1001,6 +1009,13 @@ const AdminDashboard: React.FC<{
         showChurchBadge
       />
 
+      <EarlyWarningRadarCard
+        data={data}
+        activeChurch="CM"
+        activeBranchId={activeBranchId}
+        currentUser={currentUser}
+      />
+
       {totalPop === 0 && totalAvg === 0 && (
         <motion.div
           variants={itemVariants}
@@ -1193,6 +1208,135 @@ const AdminDashboard: React.FC<{
         </ModalPortal>
       )}
     </motion.div>
+  );
+};
+
+const EarlyWarningRadarCard: React.FC<{
+  data: AppData;
+  activeChurch: string;
+  activeBranchId?: string;
+  currentUser?: Member | null;
+}> = ({ data, activeChurch, activeBranchId, currentUser }) => {
+  const [selectedAlert, setSelectedAlert] = useState<RetentionRiskAlert | null>(null);
+  const alerts = useMemo(
+    () =>
+      computeRetentionRadarAlerts({
+        data,
+        activeChurch,
+        activeBranchId,
+        currentUser,
+      }),
+    [data, activeChurch, activeBranchId, currentUser],
+  );
+
+  if (alerts.length === 0) return null;
+
+  const highCount = alerts.filter((a) => a.priority === "HIGH").length;
+  const medCount = alerts.filter((a) => a.priority === "MEDIUM").length;
+  const watchCount = alerts.filter((a) => a.priority === "WATCH").length;
+  const topThree = alerts.slice(0, 3);
+
+  return (
+    <>
+      <motion.div
+        variants={itemVariants}
+        className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-amber-200/80 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-start gap-2.5">
+            <div className="p-2 rounded-xl bg-amber-50 text-amber-600 border border-amber-200/70 shrink-0">
+              <Activity size={18} />
+            </div>
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                Early-Warning Retention Radar ({alerts.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Children showing early drop-off signals who need proactive follow-up before Sunday.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {highCount > 0 && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
+                High: {highCount}
+              </span>
+            )}
+            {medCount > 0 && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
+                Medium: {medCount}
+              </span>
+            )}
+            {watchCount > 0 && (
+              <span className="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-sky-50 text-sky-700 border border-sky-200">
+                Watch: {watchCount}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {topThree.map((alert) => {
+            const badgeStyle =
+              alert.priority === "HIGH"
+                ? "bg-rose-50 text-rose-700 border-rose-200"
+                : alert.priority === "MEDIUM"
+                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                  : "bg-sky-50 text-sky-700 border-sky-200";
+            return (
+              <div
+                key={alert.member.id}
+                className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/70 flex flex-col justify-between gap-2.5"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-xs sm:text-sm text-slate-900 truncate">
+                      {alert.member.name}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase border shrink-0 ${badgeStyle}`}>
+                      {alert.priority}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-medium">
+                    {alert.member.assignedChurch ? `${alert.member.assignedChurch} Church · ` : ""}
+                    {alert.assignedShepherdName}
+                  </div>
+                  <div className="text-[11px] font-semibold text-slate-700 flex items-start gap-1.5">
+                    <AlertCircle size={13} className="text-amber-500 shrink-0 mt-0.5" />
+                    <span className="leading-snug">{alert.signals[0]?.label}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAlert(alert)}
+                  className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <MessageSquare size={13} />
+                  <span>Draft Check-In</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {alerts.length > 3 && (
+          <p className="text-[11px] font-semibold text-slate-500">
+            Showing top 3 of {alerts.length} flagged children. Open Outreach → Radar to view all.
+          </p>
+        )}
+      </motion.div>
+
+      <PastoralMessageDrafterModal
+        isOpen={Boolean(selectedAlert)}
+        onClose={() => setSelectedAlert(null)}
+        member={selectedAlert?.member || null}
+        shepherdName={currentUser ? formatMemberDisplayName(currentUser) : "Children's Ministry Team"}
+        initialScenario={selectedAlert?.defaultScenario}
+        missedCount={selectedAlert?.consecutiveMissedSundays}
+        siblingNames={selectedAlert?.siblingNames}
+      />
+    </>
   );
 };
 
@@ -2027,6 +2171,13 @@ const ChurchDashboard: React.FC<{
           settings={data.settings}
         />
 
+        <EarlyWarningRadarCard
+          data={data}
+          activeChurch={activeChurch}
+          activeBranchId={activeBranchId}
+          currentUser={currentUser}
+        />
+
         {/* Outreach Section */}
         {outreachStats && (
           <motion.div
@@ -2278,7 +2429,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   return (
     <div className="pb-10">
       {showAdminView ? (
-        <AdminDashboard data={data} activeBranchId={activeBranchId} />
+        <AdminDashboard data={data} activeBranchId={activeBranchId} currentUser={currentUser} />
       ) : (
         <ChurchDashboard
           data={data}

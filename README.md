@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.18.4-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Direct%20Church%20Links%20%2B%20Brand%20Refresh-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.19.1-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Retention%20Radar%20%2B%20Zero--PII%20Drafter-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 
@@ -17,7 +17,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **Runtime and Bundler**: Node.js, Express 5 (`server.ts`), Vite 6, and esbuild.
 - **Data Layer**: Cloud Firestore (`appData/main`) paired with an in-memory and `localStorage` cache (`getInstantData()`) and an offline write queue (`cm_offline_pending_writes`).
 - **Media Storage**: Firebase Cloud Storage (`members/photos/{id}.webp`) with a Firestore collection fallback (`memberPhotos/{id}`).
-- **AI Processing**: Background Web Worker (`src/workers/cutoutWorker.ts`) for `@imgly/background-removal` portrait isolation and Google GenAI (`@google/genai`) for executive insights.
+- **AI Processing**: Background Web Worker (`src/workers/cutoutWorker.ts`) for `@imgly/background-removal` portrait isolation, Google GenAI (`@google/genai`) for executive insights and Zero-PII pastoral message template variations (`/api/draft-pastoral-message`), and an offline-capable Early-Warning Retention Radar (`src/services/retentionRadarService.ts`) across Dashboard and Outreach Hub.
 - **Progressive Web App (PWA)**: Installable on Android and iOS via `public/manifest.json` and `public/sw.js` with minimalist sanctuary emblem icons, mobile-fitted foreground, background, and offline notification alerts via Service Worker, safe-area in-app banners, and haptic feedback.
 - **Church Direct Access Links**: Admins can configure constant per-church URLs (`/?link=<slug>`) in Settings (under the tabbed **Components and Attendance** switcher) with Branch/Zone/All Branches scope, granular subcomponent selection, and a default strict component-only mode that displays only the chosen component and subcomponents regardless of user rights.
 
@@ -153,7 +153,7 @@ The platform follows **Semantic Versioning (`MAJOR.MINOR.PATCH`)** in [`src/vers
 ## 5. Local Development and Deployment
 
 ### Prerequisites
-- Node.js 18+ and npm 9+
+- Node.js 20+ and npm 9+
 
 ### Setup
 ```bash
@@ -189,6 +189,11 @@ npm run build
 # Start production server
 npm start
 ```
+
+### Render Production Settings
+- **Build Command**: `npm install --include=dev && npm run build`
+- **Start Command**: `npm start`
+- **Health Check Path**: `/api/health`
 
 ---
 
