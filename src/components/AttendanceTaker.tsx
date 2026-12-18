@@ -48,7 +48,7 @@ import {
   flushPendingWrites,
 } from "../services/storageService";
 import { sanitizeInput, determineGenderByName } from "../services/securityService";
-import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName } from "../lib/teacherDivision";
+import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName, isAdminAccount, isTrueAdminLogin } from "../lib/teacherDivision";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
 import { MemberAvatar } from "./MemberAvatar";
 import { ModalPortal } from "./ModalPortal";
@@ -1673,13 +1673,16 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
   let membersToList: Member[] = [];
   const targetChurches = getRelevantBranches(effectiveChurch, attendanceMode);
 
+  const canSeeAdminShepherds = isTrueAdminLogin(currentUser);
+
   if (attendanceMode === "STAFF") {
     membersToList = (data.members || []).filter(
       (m) =>
         matchesScope(m, activeBranchId, data.settings?.organization) &&
         [MemberStatus.ACTIVE, MemberStatus.INCONSISTENT, MemberStatus.NOT_ACTIVE].includes(m.status) &&
         (targetChurches.includes(m.assignedChurch as Church) || m.assignedChurch === "All" || m.assignedChurch === "CM" || !m.assignedChurch) &&
-        isStaffOrTeacher(m),
+        isStaffOrTeacher(m) &&
+        (canSeeAdminShepherds || !isAdminAccount(m)),
     );
   } else {
     membersToList = (data.members || []).filter(
@@ -1696,6 +1699,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       (m) =>
         matchesScope(m, activeBranchId, data.settings?.organization) &&
         isStaffOrTeacher(m) &&
+        (canSeeAdminShepherds || !isAdminAccount(m)) &&
         m.status !== MemberStatus.ARCHIVED &&
         m.status !== MemberStatus.TRANSFERRED &&
         (targetChurches.includes(m.assignedChurch as Church) ||
@@ -1703,7 +1707,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           effectiveChurch === "All" ||
           effectiveChurch === "CM")
     );
-  }, [data.members, activeBranchId, data.settings?.organization, targetChurches, effectiveChurch]);
+  }, [data.members, activeBranchId, data.settings?.organization, targetChurches, effectiveChurch, canSeeAdminShepherds]);
 
   useEffect(() => {
     if (
@@ -2255,9 +2259,14 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                     MemberType.FNF,
                     MemberType.VISITOR,
                   ]
-              ).map((type) => {
+              )
+                .filter((type) => membersToList.some((m) => matchesStatusFilter(m, type)))
+                .map((type) => {
                 const statusPresentCount = membersToList.filter(
                   (m) => presentIds.has(m.id) && matchesStatusFilter(m, type)
+                ).length;
+                const statusTotalCount = membersToList.filter(
+                  (m) => matchesStatusFilter(m, type)
                 ).length;
                 const label =
                   type === MemberType.FNF
@@ -2274,7 +2283,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                     onClick={() => setFilterType(type)}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors border ${filterType === type ? "bg-indigo-600 text-white border-indigo-600" : "bg-white border-slate-200 text-slate-500 hover:border-slate-300"}`}
                   >
-                    {label} ({statusPresentCount})
+                    {label} ({statusPresentCount}/{statusTotalCount})
                   </button>
                 );
               })}

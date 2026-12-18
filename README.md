@@ -1,6 +1,6 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.18.3-indigo.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.18.4-indigo.svg)](src/version.ts)
 [![Release](https://img.shields.io/badge/release-Direct%20Church%20Links%20%2B%20Brand%20Refresh-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)

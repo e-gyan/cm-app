@@ -42,6 +42,38 @@ export const isBranchHead = (m: Member): boolean => {
   );
 };
 
+/**
+ * Returns true if the member record is an Admin / Super Admin account.
+ * Admin accounts are excluded from shepherd lists unless an Admin is logged in.
+ */
+export const isAdminAccount = (m?: Member | null): boolean => {
+  if (!m) return false;
+  const role = (m.role || "").toUpperCase();
+  const name = (m.name || "").trim().toLowerCase();
+  return (
+    role === "ADMIN" ||
+    role === "SUPER_ADMIN" ||
+    name === "admin" ||
+    name === "main admin"
+  );
+};
+
+/**
+ * Returns true ONLY when an Admin or Super Admin is logged into the platform.
+ */
+export const isTrueAdminLogin = (user?: Member | null): boolean => {
+  if (!user) return false;
+  const role = (user.role || "").toUpperCase();
+  const name = (user.name || "").trim().toLowerCase();
+  return (
+    role === "ADMIN" ||
+    role === "SUPER_ADMIN" ||
+    name === "emmanuel gyan" ||
+    name === "admin" ||
+    name === "main admin"
+  );
+};
+
 export const DEFAULT_CHURCH_CONFIGS: ChurchUnitConfig[] = [
   { code: "I", name: "Infants", minAge: 0, maxAge: 2, nextChurch: "K" },
   { code: "K", name: "Kindergarten", minAge: 2, maxAge: 6, nextChurch: "LJ" },

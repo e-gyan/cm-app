@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.18.3";
-export const APP_RELEASE_NAME = "Instant Settings Navigation and Strict Component-Only Links";
+export const APP_VERSION = "1.18.4";
+export const APP_RELEASE_NAME = "Admin Shepherd Visibility Guard and Data-Driven Role Filters";
 export const APP_BUILD_DATE = "2026-12-18";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.18.4",
+    date: "2026-12-18",
+    title: "Admin Shepherd Visibility Guard and Data-Driven Role Filters",
+    badge: "Current Release",
+    changes: [
+      "Removed Admin and Super Admin accounts from shepherd lists and shepherd dropdowns across People Hub and Attendance unless an Admin is logged into the platform.",
+      "Updated Children and Shepherd role filters in People Hub and Attendance to display live counts and automatically hide any role category with zero matching records.",
+    ],
+  },
+  {
     version: "1.18.3",
     date: "2026-12-18",
     title: "Instant Settings Navigation and Strict Component-Only Links",
-    badge: "Current Release",
     changes: [
       "Added a 'Show only selected component and subcomponents regardless of user rights' toggle (enabled by default) when creating or editing Church Direct Access Links, using an isolated link role so only the chosen component and subcomponents appear.",
       "Restructured Components and Attendance in Settings with an instant horizontal section switcher (Attendance Rules, Status Automation, Direct Links, Drive Archive, Notifications, Role Categories, and View All) to eliminate scrolling.",

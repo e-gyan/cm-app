@@ -1364,7 +1364,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       const totalCount = allChildren.length + teachers.length;
 
       const branchTitle = (branchObj?.name || "ALL CHURCH").toUpperCase().replace(/\s*BRANCH$/i, "");
-      let report = `*${branchTitle} CONSOLIDATED ATTENDANCE REPORT*\n${formattedDate}\n`;
+      let report = `*${branchTitle} ATTENDANCE REPORT*\n${formattedDate}\n`;
       if (globalEventName) report += `*${globalEventName}*\n`;
       report += `------------------------------\n`;
       report += `*TOTAL PRESENT: ${totalCount}*\n`;
@@ -1548,9 +1548,9 @@ const ReportExport: React.FC<ReportExportProps> = ({
   };
 
   const handleCopyTeacherAssignment = (teacherName: string, members: Member[]) => {
-    let text = `👤 *Shepherd:* ${teacherName} (${members.length} Members)\n\n`;
+    let text = `*Shepherd:* ${teacherName} (${members.length} Members)\n\n`;
     members.forEach((m, idx) => {
-      const phoneStr = m.parentPhone || m.phone ? ` (📞 ${m.parentPhone || m.phone})` : "";
+      const phoneStr = m.parentPhone || m.phone ? ` (${m.parentPhone || m.phone})` : "";
       text += `${idx + 1}. ${m.name}${phoneStr}\n`;
     });
     navigator.clipboard.writeText(text);
@@ -1725,10 +1725,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
             const visibleAssignments = isLeadershipViewer
               ? div.assignments
               : div.assignments.filter(
-                  (asg) =>
-                    asg.teacher.id === currentUser.id ||
-                    asg.teacher.name.trim().toLowerCase() === currentUser.name.trim().toLowerCase()
-                );
+                (asg) =>
+                  asg.teacher.id === currentUser.id ||
+                  asg.teacher.name.trim().toLowerCase() === currentUser.name.trim().toLowerCase()
+              );
 
             return (
               <div
@@ -2438,11 +2438,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
                 <button
                   key={tab.id}
                   onClick={() => setPromotionChurchFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    promotionChurchFilter === tab.id
-                      ? "bg-indigo-600 text-white shadow-2xs"
-                      : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                  }`}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${promotionChurchFilter === tab.id
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -2463,11 +2462,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
               <button
                 key={sTab.id}
                 onClick={() => setDueSoonSectionTab(sTab.id as any)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                  dueSoonSectionTab === sTab.id
-                    ? "bg-slate-800 text-white"
-                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                }`}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all ${dueSoonSectionTab === sTab.id
+                  ? "bg-slate-800 text-white"
+                  : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                  }`}
               >
                 {sTab.label}
               </button>
@@ -2502,11 +2500,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
                 {promotionsDueList.map((item) => (
                   <div
                     key={item.member.id}
-                    className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${
-                      item.isWithinThreeMonths
-                        ? "bg-amber-50/50 border-amber-200"
-                        : "bg-white border-slate-200"
-                    }`}
+                    className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${item.isWithinThreeMonths
+                      ? "bg-amber-50/50 border-amber-200"
+                      : "bg-white border-slate-200"
+                      }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
@@ -2515,9 +2512,8 @@ const ReportExport: React.FC<ReportExportProps> = ({
                             {item.fromChurch} → {item.toChurch}
                           </span>
                           <span
-                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                              item.isWithinThreeMonths ? "bg-amber-500 text-white" : "bg-rose-100 text-rose-700"
-                            }`}
+                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${item.isWithinThreeMonths ? "bg-amber-500 text-white" : "bg-rose-100 text-rose-700"
+                              }`}
                           >
                             {item.isWithinThreeMonths ? "< 3 Months" : "Overdue"}
                           </span>
@@ -3490,11 +3486,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
                   key={p.id}
                   type="button"
                   onClick={() => setDynamicRangeMode(p.id as any)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    dynamicRangeMode === p.id
-                      ? "bg-slate-900 text-white shadow-2xs"
-                      : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                  }`}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${dynamicRangeMode === p.id
+                    ? "bg-slate-900 text-white shadow-2xs"
+                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                    }`}
                 >
                   {p.label}
                 </button>
@@ -3506,22 +3501,20 @@ const ReportExport: React.FC<ReportExportProps> = ({
               <button
                 type="button"
                 onClick={() => setDynamicDetailLevel("SUMMARY")}
-                className={`px-2.5 py-1 rounded-lg transition-all ${
-                  dynamicDetailLevel === "SUMMARY"
-                    ? "bg-indigo-600 text-white"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
+                className={`px-2.5 py-1 rounded-lg transition-all ${dynamicDetailLevel === "SUMMARY"
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-500 hover:text-slate-800"
+                  }`}
               >
                 Summary (Figures)
               </button>
               <button
                 type="button"
                 onClick={() => setDynamicDetailLevel("DETAILED")}
-                className={`px-2.5 py-1 rounded-lg transition-all ${
-                  dynamicDetailLevel === "DETAILED"
-                    ? "bg-indigo-600 text-white"
-                    : "text-slate-500 hover:text-slate-800"
-                }`}
+                className={`px-2.5 py-1 rounded-lg transition-all ${dynamicDetailLevel === "DETAILED"
+                  ? "bg-indigo-600 text-white"
+                  : "text-slate-500 hover:text-slate-800"
+                  }`}
               >
                 Detailed (Names and Records)
               </button>
@@ -3570,11 +3563,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
                     key={ch}
                     type="button"
                     onClick={() => setDynamicChurchFilter(ch)}
-                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                      dynamicChurchFilter === ch
-                        ? "bg-indigo-600 text-white shadow-2xs"
-                        : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                    }`}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all ${dynamicChurchFilter === ch
+                      ? "bg-indigo-600 text-white shadow-2xs"
+                      : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                      }`}
                   >
                     {ch === "ALL" ? "All Churches" : ch}
                   </button>
@@ -3596,11 +3588,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
               <div
                 key={mod.id}
                 onClick={() => toggleDynamicModule(mod.id)}
-                className={`p-3 rounded-2xl border cursor-pointer select-none transition-all flex items-start justify-between gap-2 ${
-                  isSelected
-                    ? "bg-indigo-50/70 border-indigo-500 ring-1 ring-indigo-500 shadow-2xs"
-                    : "bg-white border-slate-200 hover:border-slate-300"
-                }`}
+                className={`p-3 rounded-2xl border cursor-pointer select-none transition-all flex items-start justify-between gap-2 ${isSelected
+                  ? "bg-indigo-50/70 border-indigo-500 ring-1 ring-indigo-500 shadow-2xs"
+                  : "bg-white border-slate-200 hover:border-slate-300"
+                  }`}
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -3608,11 +3599,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
                       {mod.title}
                     </span>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isSelected
-                          ? "bg-indigo-600 text-white"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSelected
+                        ? "bg-indigo-600 text-white"
+                        : "bg-slate-100 text-slate-600"
+                        }`}
                     >
                       {mod.badge}
                     </span>
@@ -3624,7 +3614,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
                 <input
                   type="checkbox"
                   checked={isSelected}
-                  onChange={() => {}}
+                  onChange={() => { }}
                   className="mt-0.5 w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 pointer-events-none shrink-0"
                 />
               </div>
@@ -3646,11 +3636,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
               setCopiedDynamicReport(true);
               setTimeout(() => setCopiedDynamicReport(false), 2500);
             }}
-            className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all ${
-              copiedDynamicReport
-                ? "bg-green-600 text-white shadow-md"
-                : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-            }`}
+            className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-xs sm:text-sm transition-all ${copiedDynamicReport
+              ? "bg-green-600 text-white shadow-md"
+              : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              }`}
           >
             {copiedDynamicReport ? <CheckCircle size={16} /> : <Copy size={16} />}
             <span>{copiedDynamicReport ? "Copied" : `Copy (${dynamicSelectedModules.size})`}</span>

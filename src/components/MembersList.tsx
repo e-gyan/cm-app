@@ -85,6 +85,8 @@ import {
   STAFF_MEMBER_TYPES,
   getEffectiveRoleCategories,
   getChurchAgeRule,
+  isAdminAccount,
+  isTrueAdminLogin,
 } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
 import { PhotoStudioModal } from "./PhotoStudioModal";
@@ -124,6 +126,7 @@ const MembersList: React.FC<MembersListProps> = ({
     "DIRECTORATE_HEAD",
   ].includes(currentUser.role || "");
   const isAdmin = isLeadership;
+  const canSeeAdminAccounts = isTrueAdminLogin(currentUser);
   const isTeacher = currentUser.role === "TEACHER";
   const isSuperAdmin = isSuperAdminUser(currentUser);
   const canViewMembersTab =
@@ -218,11 +221,12 @@ const MembersList: React.FC<MembersListProps> = ({
       (m) =>
         matchesScope(m, activeBranchId, data.settings?.organization) &&
         isStaffOrTeacher(m) &&
+        (canSeeAdminAccounts || !isAdminAccount(m)) &&
         m.status !== MemberStatus.ARCHIVED &&
         m.status !== MemberStatus.TRANSFERRED &&
         (!currentChurchScope || m.assignedChurch === currentChurchScope)
     );
-  }, [data.members, activeBranchId, data.settings?.organization, currentChurchScope]);
+  }, [data.members, activeBranchId, data.settings?.organization, currentChurchScope, canSeeAdminAccounts]);
 
   // Auto-reset shepherd filter if active selection is outside current church scope
   React.useEffect(() => {
@@ -2199,7 +2203,9 @@ const MembersList: React.FC<MembersListProps> = ({
     const teacherTypes = STAFF_MEMBER_TYPES;
 
     if (hubTab === "TEACHERS") {
-      baseList = baseList.filter((m) => teacherTypes.includes(m.type));
+      baseList = baseList.filter(
+        (m) => teacherTypes.includes(m.type) && (canSeeAdminAccounts || !isAdminAccount(m)),
+      );
     } else {
       baseList = baseList.filter((m) => !teacherTypes.includes(m.type));
       if (selectedShepherdFilter !== "ALL") {
@@ -2904,6 +2910,7 @@ const MembersList: React.FC<MembersListProps> = ({
                 {data.members
                   .filter((m) =>
                     isStaffOrTeacher(m) &&
+                    (canSeeAdminAccounts || !isAdminAccount(m)) &&
                     m.status !== MemberStatus.ARCHIVED &&
                     m.status !== MemberStatus.TRANSFERRED &&
                     (!formData.assignedChurch || formData.assignedChurch === "All" || formData.assignedChurch === "CM" || m.assignedChurch === formData.assignedChurch || m.assignedChurch === "All")
@@ -3515,79 +3522,152 @@ const MembersList: React.FC<MembersListProps> = ({
           </div>
         )}
 
-        {/* Type Filter */}
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wide flex items-center gap-2">
-            <Filter size={18} /> {hubTab === "TEACHERS" ? "Role" : "Type"}{" "}
-            Filter
-          </h3>
+        {/* Type Filter (shows only categories with existing data and their live counts) */}
+        {(() => {
+          const scopedForCounts = (data.members || []).filter((m) => {
+            if (!matchesScope(m, activeBranchId, data.settings?.organization)) return false;
+            if (hubTab === "TEACHERS") {
+              if (!STAFF_MEMBER_TYPES.includes(m.type)) return false;
+              if (!canSeeAdminAccounts && isAdminAccount(m)) return false;
+            } else {
+              if (STAFF_MEMBER_TYPES.includes(m.type)) return false;
+            }
+            if (activeChurch !== "CM" && activeChurch !== "All") {
+              if (
+                m.assignedChurch !== activeChurch &&
+                !(m.assignedChurch === "All" && isAdmin && hubTab === "TEACHERS")
+              ) {
+                return false;
+              }
+            } else if (churchFilter !== "All" && m.assignedChurch !== churchFilter) {
+              return false;
+            }
+            return true;
+          });
 
-          {/* Desktop: Horizontal Scroll */}
-          <SmoothHorizontalMenu
-            storageKey="members_type_bar"
-            activeId={filter}
-            className="hidden md:flex bg-gray-50 rounded-xl p-1 overflow-x-auto max-w-full w-full sm:w-auto hide-scrollbar"
-          >
-            {["CM", ...getCreationRoleOptions(), "MISSING_GENDER", "UNASSIGNED_BRANCH", "ARCHIVED"].map((f) => (
-              <button
-                key={f}
-                data-menu-id={f}
-                onClick={() => {
-                  setFilter(f);
-                  setSelectedIds(new Set());
-                }}
-                className={`px-4 py-2 text-sm font-medium rounded-lg whitespace-nowrap transition-all flex-1 sm:flex-none text-center ${filter === f ? "bg-white text-indigo-600 shadow-sm ring-1 ring-black/5" : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"}`}
+          const activeScoped = scopedForCounts.filter((m) => m.status !== MemberStatus.ARCHIVED);
+          const candidateKeys = [
+            "CM",
+            ...getCreationRoleOptions(),
+            "MISSING_GENDER",
+            "UNASSIGNED_BRANCH",
+            "ARCHIVED",
+          ];
+
+          const getFilterLabel = (f: string) =>
+            f === "CM"
+              ? "All Active"
+              : f === "MISSING_GENDER"
+                ? "Missing Gender"
+                : f === "UNASSIGNED_BRANCH"
+                  ? "Unassigned Branch"
+                  : f === "ARCHIVED"
+                    ? "Archived"
+                    : f === MemberType.VISITOR
+                      ? "First Timers"
+                      : f === MemberType.FNF
+                        ? "FNFs"
+                        : f === MemberType.MEMBER
+                          ? "Members"
+                          : f === MemberType.NOT_MEMBER
+                            ? "Not A Member"
+                            : f === "Teacher"
+                              ? "Shepherd"
+                              : f;
+
+          const getFilterCount = (f: string): number => {
+            if (f === "CM") return activeScoped.length;
+            if (f === "ARCHIVED") return scopedForCounts.filter((m) => m.status === MemberStatus.ARCHIVED).length;
+            if (f === "MISSING_GENDER") return activeScoped.filter((m) => !m.gender).length;
+            if (f === "UNASSIGNED_BRANCH") return activeScoped.filter((m) => !m.branchId || !m.zoneId).length;
+            if (f === MemberType.FNF) return activeScoped.filter((m) => isFnfMember(m, data.settings)).length;
+            if (f === MemberType.VISITOR) return activeScoped.filter((m) => isVisitorMember(m, data.settings)).length;
+            return activeScoped.filter((m) => m.type === f).length;
+          };
+
+          const visibleRoleFilters = candidateKeys
+            .map((key) => ({ key, label: getFilterLabel(key), count: getFilterCount(key) }))
+            .filter((item) => item.key === "CM" || item.count > 0);
+
+          const effectiveFilterValue = visibleRoleFilters.some((item) => item.key === filter)
+            ? filter
+            : "CM";
+
+          return (
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-4">
+              <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wide flex items-center gap-2">
+                <Filter size={18} /> {hubTab === "TEACHERS" ? "Role" : "Type"}{" "}
+                Filter
+              </h3>
+
+              {/* Desktop: Horizontal Scroll */}
+              <SmoothHorizontalMenu
+                storageKey="members_type_bar"
+                activeId={effectiveFilterValue}
+                className="hidden md:flex bg-gray-50 rounded-xl p-1 overflow-x-auto max-w-full w-full sm:w-auto hide-scrollbar"
               >
-                {(f as string) === "CM" ? "All Active" : (f as string) === "MISSING_GENDER" ? "Missing Gender" : (f as string) === "UNASSIGNED_BRANCH" ? "Unassigned Branch" : (f as string) === "ARCHIVED" ? "Archived" : f === MemberType.VISITOR ? "First Timers" : f === MemberType.FNF ? "FNFs" : (f as string) === "Teacher" ? "Shepherd" : f}
-              </button>
-            ))}
-          </SmoothHorizontalMenu>
+                {visibleRoleFilters.map((item) => (
+                  <button
+                    key={item.key}
+                    data-menu-id={item.key}
+                    onClick={() => {
+                      setFilter(item.key);
+                      setSelectedIds(new Set());
+                    }}
+                    className={`px-4 py-2 text-sm font-medium rounded-lg whitespace-nowrap transition-all flex-1 sm:flex-none text-center ${
+                      effectiveFilterValue === item.key
+                        ? "bg-white text-indigo-600 shadow-sm ring-1 ring-black/5 font-bold"
+                        : "text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                    }`}
+                  >
+                    {item.label} ({item.count})
+                  </button>
+                ))}
+              </SmoothHorizontalMenu>
 
-          {/* Mobile: Dropdown */}
-          <div className="md:hidden w-full relative">
-            <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-500">
-              <ChevronDown size={16} />
-            </div>
-            <select
-              value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value);
-                setSelectedIds(new Set());
-              }}
-              className="w-full appearance-none bg-gray-50 border border-gray-200 text-gray-700 text-sm font-bold rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            >
-              <option value="CM">All Active</option>
-              {getCreationRoleOptions().map((f) => (
-                <option key={f} value={f}>
-                  {(f as string) === "Teacher" ? "Shepherd" : f === MemberType.VISITOR ? "First Timers" : f === MemberType.FNF ? "FNFs" : f === MemberType.MEMBER ? "Members" : f === MemberType.NOT_MEMBER ? "Not A Member" : f}
-                </option>
-              ))}
-              <option value="MISSING_GENDER">Missing Gender</option>
-              <option value="UNASSIGNED_BRANCH">Unassigned Branch</option>
-              <option value="ARCHIVED">Archived</option>
-            </select>
-          </div>
+              {/* Mobile: Dropdown */}
+              <div className="md:hidden w-full relative">
+                <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-500">
+                  <ChevronDown size={16} />
+                </div>
+                <select
+                  value={effectiveFilterValue}
+                  onChange={(e) => {
+                    setFilter(e.target.value);
+                    setSelectedIds(new Set());
+                  }}
+                  className="w-full appearance-none bg-gray-50 border border-gray-200 text-gray-700 text-sm font-bold rounded-xl p-3 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                >
+                  {visibleRoleFilters.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      {item.label} ({item.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          {/* Sort Order */}
-          <div className="w-full md:w-auto relative">
-            <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-500">
-              <ChevronDown size={16} />
+              {/* Sort Order */}
+              <div className="w-full md:w-auto relative">
+                <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-gray-500">
+                  <ChevronDown size={16} />
+                </div>
+                <select
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value as any)}
+                  className="w-full md:w-56 appearance-none bg-indigo-50 border border-indigo-100 text-indigo-700 text-sm font-bold rounded-xl p-3 md:py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
+                >
+                  <option value="A-Z">Sort: Name (A-Z)</option>
+                  <option value="Z-A">Sort: Name (Z-A)</option>
+                  <option value="ATTENDANCE_HIGH">Sort: Attendance (High-Low)</option>
+                  <option value="ATTENDANCE_LOW">Sort: Attendance (Low-High)</option>
+                  <option value="RECENTLY_ADDED">Sort: Recently Added</option>
+                  <option value="AGE_YOUNGEST">Sort: Age (Youngest-Oldest)</option>
+                  <option value="AGE_OLDEST">Sort: Age (Oldest-Youngest)</option>
+                </select>
+              </div>
             </div>
-            <select
-              value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as any)}
-              className="w-full md:w-56 appearance-none bg-indigo-50 border border-indigo-100 text-indigo-700 text-sm font-bold rounded-xl p-3 md:py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-            >
-              <option value="A-Z">Sort: Name (A-Z)</option>
-              <option value="Z-A">Sort: Name (Z-A)</option>
-              <option value="ATTENDANCE_HIGH">Sort: Attendance (High-Low)</option>
-              <option value="ATTENDANCE_LOW">Sort: Attendance (Low-High)</option>
-              <option value="RECENTLY_ADDED">Sort: Recently Added</option>
-              <option value="AGE_YOUNGEST">Sort: Age (Youngest-Oldest)</option>
-              <option value="AGE_OLDEST">Sort: Age (Oldest-Youngest)</option>
-            </select>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Incomplete Child Profile Alert Bar */}
         {hubTab === "MEMBERS" && incompleteChildStats.total > 0 && (
