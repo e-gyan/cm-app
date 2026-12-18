@@ -11,6 +11,7 @@ import {
   isFnfCombined,
 } from "../types";
 import { getPrecedingWednesday, isBirthdayThisWeek, isBirthdayInDateRange, extractBirthMonthDay } from "../lib/dateUtils";
+import { YearEndAwardsStudio } from "./YearEndAwardsStudio";
 import {
   Copy,
   FileText,
@@ -522,11 +523,11 @@ const ReportExport: React.FC<ReportExportProps> = ({
   }, [onUpdate]);
 
   const [activeTab, setActiveTab] = useState<
-    "WHATSAPP" | "DYNAMIC" | "PROMOTIONS" | "KPI" | "DIVISION" | "DATA" | "EXECUTIVE" | "ANNUAL"
+    "WHATSAPP" | "DYNAMIC" | "PROMOTIONS" | "KPI" | "DIVISION" | "DATA" | "EXECUTIVE" | "ANNUAL" | "AWARDS"
   >(() => {
     return (
       (sessionStorage.getItem("reports_activeTab") as
-        "WHATSAPP" | "DYNAMIC" | "PROMOTIONS" | "KPI" | "DIVISION" | "DATA" | "EXECUTIVE" | "ANNUAL") || "WHATSAPP"
+        "WHATSAPP" | "DYNAMIC" | "PROMOTIONS" | "KPI" | "DIVISION" | "DATA" | "EXECUTIVE" | "ANNUAL" | "AWARDS") || "WHATSAPP"
     );
   });
 
@@ -568,9 +569,10 @@ const ReportExport: React.FC<ReportExportProps> = ({
   const isSuperAdmin = isSuperAdminUser(currentUser);
 
   const visibleTabs = useMemo(() => {
-    const all: { id: "WHATSAPP" | "DYNAMIC" | "PROMOTIONS" | "KPI" | "DIVISION" | "DATA" | "EXECUTIVE" | "ANNUAL"; icon: any; label: string }[] = [
+    const all: { id: "WHATSAPP" | "DYNAMIC" | "PROMOTIONS" | "KPI" | "DIVISION" | "DATA" | "EXECUTIVE" | "ANNUAL" | "AWARDS"; icon: any; label: string }[] = [
       { id: "WHATSAPP", icon: MessageCircle, label: "Report" },
       { id: "DYNAMIC", icon: Sliders, label: "Dynamic Builder" },
+      { id: "AWARDS", icon: Award, label: "Year-End Awards" },
       { id: "PROMOTIONS", icon: GraduationCap, label: "Due Soon" },
       { id: "KPI", icon: Target, label: "KPIs" },
       { id: "DIVISION", icon: Users, label: "Shepherd Division" },
@@ -4259,6 +4261,17 @@ const ReportExport: React.FC<ReportExportProps> = ({
 
         {/* 2A. DYNAMIC BUILDER VIEW */}
         {activeTab === "DYNAMIC" && renderDynamicBuilderView()}
+
+        {/* 2A-2. YEAR-END AWARDS STUDIO */}
+        {activeTab === "AWARDS" && (
+          <YearEndAwardsStudio
+            data={data}
+            onUpdate={onUpdate}
+            activeChurch={activeChurch}
+            currentUser={currentUser}
+            activeBranchId={activeBranchId}
+          />
+        )}
 
         {/* 2B. DUE SOON / PROMOTIONS VIEW */}
         {activeTab === "PROMOTIONS" && renderPromotionsDueView()}

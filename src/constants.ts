@@ -114,6 +114,7 @@ export const APP_FEATURES_REGISTRY: FeatureDef[] = [
       { id: "EXECUTIVE", name: "Executive", description: "High-level leadership summary." },
       { id: "DATA", name: "Data", description: "Backup and restore system data." },
       { id: "ANNUAL", name: "Annual Record", description: "Yearly Sunday attendance summary." },
+      { id: "AWARDS", name: "Year-End Awards", description: "Guided annual awards ranking, assignment, and ceremony exports." },
     ],
   },
   {

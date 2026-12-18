@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.19.1";
-export const APP_RELEASE_NAME = "Render Production Server Hardening and Zero-Vite Runtime";
+export const APP_VERSION = "1.20.0";
+export const APP_RELEASE_NAME = "Guided Year-End Awards Studio";
 export const APP_BUILD_DATE = "2026-12-18";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.20.0",
+    date: "2026-12-18",
+    title: "Guided Year-End Awards Studio",
+    badge: "Current Release",
+    changes: [
+      "Added a deterministic Year-End Awards Ranking Engine (awardsEngine.ts) evaluating vacation-adjusted attendance rates, punctuality, H1-to-H2 improvement, newcomer milestones, linked faithful households, and graduating age transitions.",
+      "Built the 3-step Year-End Awards Studio inside Reports (Categories Setup, Guided Winner Assignment with fairness badges and Auto-Fill Top Data Winners, and Ceremony MC Script, CSV Export, and Printable Certificates).",
+      "Registered Reports.AWARDS in the permissions registry so Year-End Awards can also be shared via Church Direct Access Links and persisted cleanly across Firestore and offline cache.",
+    ],
+  },
+  {
     version: "1.19.1",
     date: "2026-12-18",
     title: "Render Production Server Hardening and Zero-Vite Runtime",
-    badge: "Current Release",
     changes: [
       "Removed the top-level static Vite import from server/app.ts so the compiled production bundle (dist/server.cjs) has zero runtime dependency on devDependencies.",
       "Added automatic production mode detection for compiled server boots and Render environments, Express trust proxy support, safe Express 5 SPA fallback routing, startup diagnostics, and Node >=20.0.0 engine pinning.",

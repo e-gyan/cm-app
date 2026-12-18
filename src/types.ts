@@ -259,6 +259,54 @@ export interface ShareableComponentLink {
   updatedAt?: string;
 }
 
+export type AwardCategoryKind = "DATA_DRIVEN" | "SHEPHERD_NOMINATED";
+
+export type AwardMetricKey =
+  | "ATTENDANCE_RATE"
+  | "PUNCTUALITY"
+  | "MOST_IMPROVED"
+  | "NEWCOMER_MILESTONE"
+  | "FAITHFUL_HOUSEHOLD"
+  | "GRADUATING_TRANSITION"
+  | "CUSTOM";
+
+export type AwardTier = "WINNER" | "RUNNER_UP" | "HONORABLE_MENTION";
+
+export interface AwardCategoryConfig {
+  id: string;
+  name: string;
+  description: string;
+  group: "FAITHFULNESS" | "SPIRITUAL" | "CHARACTER" | "SERVICE" | "CUSTOM";
+  kind: AwardCategoryKind;
+  metricKey: AwardMetricKey;
+  enabled: boolean;
+  allowMultiple: boolean;
+  isCustom?: boolean;
+}
+
+export interface AwardAssignment {
+  id: string;
+  categoryId: string;
+  memberId: string;
+  householdId?: string;
+  tier: AwardTier;
+  citation?: string;
+  metricSnapshot?: string;
+  assignedBy?: string;
+  assignedAt: string;
+}
+
+export interface YearlyChurchAwardsPlan {
+  key: string; // e.g., "2026__UJ__ALL"
+  year: number;
+  church: string;
+  branchId: string;
+  minSundaysThreshold: number;
+  categories: AwardCategoryConfig[];
+  assignments: AwardAssignment[];
+  updatedAt: string;
+}
+
 export interface DrivePhotoArchiveConfig {
   enabled: boolean;
   autoSyncOnCapture: boolean;
@@ -283,6 +331,7 @@ export interface AppSettings {
   notificationConfig?: NotificationAlertConfig;
   drivePhotoArchive?: DrivePhotoArchiveConfig;
   shareLinks?: ShareableComponentLink[];
+  yearEndAwards?: Record<string, YearlyChurchAwardsPlan>;
 }
 
 export interface AttendanceRecord {

@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.19.1-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Retention%20Radar%20%2B%20Zero--PII%20Drafter-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.20.0-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Guided%20Year--End%20Awards%20Studio-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 
@@ -20,6 +20,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **AI Processing**: Background Web Worker (`src/workers/cutoutWorker.ts`) for `@imgly/background-removal` portrait isolation, Google GenAI (`@google/genai`) for executive insights and Zero-PII pastoral message template variations (`/api/draft-pastoral-message`), and an offline-capable Early-Warning Retention Radar (`src/services/retentionRadarService.ts`) across Dashboard and Outreach Hub.
 - **Progressive Web App (PWA)**: Installable on Android and iOS via `public/manifest.json` and `public/sw.js` with minimalist sanctuary emblem icons, mobile-fitted foreground, background, and offline notification alerts via Service Worker, safe-area in-app banners, and haptic feedback.
 - **Church Direct Access Links**: Admins can configure constant per-church URLs (`/?link=<slug>`) in Settings (under the tabbed **Components and Attendance** switcher) with Branch/Zone/All Branches scope, granular subcomponent selection, and a default strict component-only mode that displays only the chosen component and subcomponents regardless of user rights.
+- **Guided Year-End Awards Studio**: Located under **Reports → Year-End Awards** (`src/components/YearEndAwardsStudio.tsx` and `src/services/awardsEngine.ts`), combining data-guided annual rankings (vacation-adjusted Attendance Faithfulness, Punctuality, Most Improved, Newcomer of the Year, Faithful Household, and Graduating Transition Honor) with shepherd nominations, fairness tracking, Firestore persistence, MC script copy, CSV export, and printable certificates.
 
 ```text
 ├── public/
