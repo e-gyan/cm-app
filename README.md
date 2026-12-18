@@ -1,6 +1,6 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.18.1-indigo.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.18.2-indigo.svg)](src/version.ts)
 [![Release](https://img.shields.io/badge/release-Direct%20Church%20Links%20%2B%20Brand%20Refresh-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
@@ -19,7 +19,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **Media Storage**: Firebase Cloud Storage (`members/photos/{id}.webp`) with a Firestore collection fallback (`memberPhotos/{id}`).
 - **AI Processing**: Background Web Worker (`src/workers/cutoutWorker.ts`) for `@imgly/background-removal` portrait isolation and Google GenAI (`@google/genai`) for executive insights.
 - **Progressive Web App (PWA)**: Installable on Android and iOS via `public/manifest.json` and `public/sw.js` with minimalist sanctuary emblem icons, mobile-fitted foreground, background, and offline notification alerts via Service Worker, safe-area in-app banners, and haptic feedback.
-- **Church Direct Access Links**: Admins can configure constant per-church URLs (`/?link=<slug>`) in Settings that open directly into the single allowed operational component without login credentials, strictly locked to that church and component with instant pause/delete revocation and optional randomized slugs.
+- **Church Direct Access Links**: Admins can configure constant per-church URLs (`/?link=<slug>`) in Settings with explicit Branch/Zone/All Branches scope and granular subcomponent selection, opening directly into the locked component without login credentials and supporting instant pause/delete revocation.
 
 ```text
 ├── public/

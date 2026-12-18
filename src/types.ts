@@ -239,7 +239,7 @@ export interface ShareableComponentLink {
   slug: string;
   label: string;
   church: string;
-  branchId?: string;
+  branchId?: string; // "ALL" | "ZONE:<zoneId>" | "<branchId>"
   targetView:
     | "ATTENDANCE"
     | "MEMBERS"
@@ -249,6 +249,7 @@ export interface ShareableComponentLink {
     | "FINANCES"
     | "EXPORT"
     | "SETTINGS";
+  allowedSubfeatures?: string[]; // Granular subfeature IDs from APP_FEATURES_REGISTRY (empty = all)
   allowedRoles: string[];
   autoFocusSunday?: boolean;
   isActive: boolean;

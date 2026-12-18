@@ -1180,8 +1180,17 @@ const App: React.FC = () => {
 
     const lockedChurch = (matchedDirectLink.church || "UJ") as Church;
     const lockedBranchId = matchedDirectLink.branchId || "ALL";
+    const isZoneScope = lockedBranchId.startsWith("ZONE:");
+    const isAllBranchScope = lockedBranchId === "ALL" || !lockedBranchId;
+    const defaultRoleForScope = isAllBranchScope
+      ? "DIRECTORATE_HEAD"
+      : isZoneScope
+        ? "ZONAL_HEAD"
+        : lockedChurch === "CM"
+          ? "BRANCH_COORDINATOR"
+          : "TEACHER";
     const safeLinkRole =
-      matchedDirectLink.allowedRoles?.find((r) => r !== "SUPER_ADMIN") || "TEACHER";
+      matchedDirectLink.allowedRoles?.find((r) => r !== "SUPER_ADMIN") || defaultRoleForScope;
     const directLinkUser: Member = {
       id: `direct-link-${matchedDirectLink.id}`,
       name: matchedDirectLink.label,
@@ -1189,15 +1198,46 @@ const App: React.FC = () => {
       status: MemberStatus.ACTIVE,
       role: safeLinkRole,
       assignedChurch: lockedChurch,
-      branchId: matchedDirectLink.branchId || "",
+      branchId: !isAllBranchScope && !isZoneScope ? lockedBranchId : "",
+      zoneId: isZoneScope ? lockedBranchId.replace(/^ZONE:/i, "") : "",
     };
+
+    // Map targetView to APP_FEATURES_REGISTRY feature ID and enforce exact subcomponents via permissions override
+    const featureIdByTarget: Record<string, string> = {
+      DASHBOARD: "Dashboard",
+      ATTENDANCE: "Attendance",
+      MEMBERS: "People Hub",
+      OUTREACH: "Outreach",
+      ANALYTICS: "Analytics",
+      FINANCES: "Finances",
+      EXPORT: "Reports",
+    };
+    const targetFeatureId = featureIdByTarget[matchedDirectLink.targetView] || "Attendance";
+    const configuredSubfeatures = matchedDirectLink.allowedSubfeatures || [];
+    const effectiveLinkPerms =
+      configuredSubfeatures.length > 0
+        ? configuredSubfeatures.map((sf) => `${targetFeatureId}.${sf}`)
+        : [targetFeatureId];
+
+    const directLinkData: AppData = {
+      ...data,
+      settings: {
+        ...data.settings,
+        permissions: {
+          ...(data.settings?.permissions || {}),
+          [safeLinkRole]: effectiveLinkPerms,
+        },
+      },
+    };
+
+    const lockedScopeLabel = getScopeDisplayLabel(lockedBranchId, data.settings?.organization);
 
     const renderLockedDirectComponent = () => {
       switch (matchedDirectLink.targetView) {
         case "ATTENDANCE":
           return (
             <AttendanceTaker
-              data={data}
+              data={directLinkData}
               onUpdate={refreshData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
@@ -1207,7 +1247,7 @@ const App: React.FC = () => {
         case "MEMBERS":
           return (
             <MembersList
-              data={data}
+              data={directLinkData}
               onUpdate={refreshData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
@@ -1217,7 +1257,7 @@ const App: React.FC = () => {
         case "OUTREACH":
           return (
             <OutreachHub
-              data={data}
+              data={directLinkData}
               onUpdate={refreshData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
@@ -1227,7 +1267,7 @@ const App: React.FC = () => {
         case "DASHBOARD":
           return (
             <Dashboard
-              data={data}
+              data={directLinkData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
               activeBranchId={lockedBranchId}
@@ -1236,7 +1276,7 @@ const App: React.FC = () => {
         case "ANALYTICS":
           return (
             <AnalyticsHub
-              data={data}
+              data={directLinkData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
               activeBranchId={lockedBranchId}
@@ -1245,7 +1285,7 @@ const App: React.FC = () => {
         case "FINANCES":
           return (
             <Finances
-              data={data}
+              data={directLinkData}
               onUpdate={refreshData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
@@ -1255,7 +1295,7 @@ const App: React.FC = () => {
         case "EXPORT":
           return (
             <ReportExport
-              data={data}
+              data={directLinkData}
               onUpdate={refreshData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
@@ -1265,7 +1305,7 @@ const App: React.FC = () => {
         default:
           return (
             <AttendanceTaker
-              data={data}
+              data={directLinkData}
               onUpdate={refreshData}
               activeChurch={lockedChurch}
               currentUser={directLinkUser}
@@ -1290,6 +1330,9 @@ const App: React.FC = () => {
                 </h1>
                 <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-extrabold uppercase shrink-0">
                   {lockedChurch === "CM" ? "All Churches" : `${lockedChurch} Church`}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-bold shrink-0">
+                  {lockedScopeLabel}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium truncate">

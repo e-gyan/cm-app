@@ -216,7 +216,9 @@ const Settings: React.FC<SettingsProps> = ({
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
   const [linkLabel, setLinkLabel] = useState<string>("");
   const [linkChurch, setLinkChurch] = useState<string>("UJ");
+  const [linkBranchId, setLinkBranchId] = useState<string>(activeBranchId || "ALL");
   const [linkTargetView, setLinkTargetView] = useState<ShareableComponentLink["targetView"]>("ATTENDANCE");
+  const [linkAllowedSubfeatures, setLinkAllowedSubfeatures] = useState<string[]>([]);
   const [linkSlug, setLinkSlug] = useState<string>("");
   const [linkAllowedRoles, setLinkAllowedRoles] = useState<string[]>([
     "TEACHER",
@@ -1469,15 +1471,99 @@ const Settings: React.FC<SettingsProps> = ({
           const churchUnits = getEffectiveChurchConfigs(localSettings);
           const origin = typeof window !== "undefined" ? window.location.origin : "";
 
-          const componentOptions: Array<{ value: ShareableComponentLink["targetView"]; label: string }> = [
-            { value: "ATTENDANCE", label: "Attendance" },
-            { value: "MEMBERS", label: "People Hub" },
-            { value: "OUTREACH", label: "Outreach" },
-            { value: "DASHBOARD", label: "Dashboard" },
-            { value: "ANALYTICS", label: "Analytics" },
-            { value: "FINANCES", label: "Finances" },
-            { value: "EXPORT", label: "Reports" },
+          const componentOptions: Array<{
+            value: ShareableComponentLink["targetView"];
+            label: string;
+            registryId: string;
+          }> = [
+            { value: "ATTENDANCE", label: "Attendance", registryId: "Attendance" },
+            { value: "MEMBERS", label: "People Hub", registryId: "People Hub" },
+            { value: "OUTREACH", label: "Outreach", registryId: "Outreach" },
+            { value: "DASHBOARD", label: "Dashboard", registryId: "Dashboard" },
+            { value: "ANALYTICS", label: "Analytics", registryId: "Analytics" },
+            { value: "FINANCES", label: "Finances", registryId: "Finances" },
+            { value: "EXPORT", label: "Reports", registryId: "Reports" },
           ];
+
+          const selectedCompObj = componentOptions.find((c) => c.value === linkTargetView);
+          const availableSubfeatures =
+            APP_FEATURES_REGISTRY.find((f) => f.id === selectedCompObj?.registryId)?.subfeatures || [];
+
+          // Build branch/zone scope options respecting the current admin's own user access rights
+          const orgZones = localSettings.organization?.zones || [];
+          const userRole = currentUser?.role || "";
+          const normUserName = (currentUser?.name || "").trim().toLowerCase();
+          const canAccessAllBranches =
+            userRole === "SUPER_ADMIN" ||
+            userRole === "ADMIN" ||
+            userRole === "DIRECTORATE_HEAD" ||
+            normUserName === "emmanuel gyan" ||
+            normUserName === "admin" ||
+            normUserName === "main admin";
+
+          const branchScopeOptions: Array<{ value: string; label: string }> = [];
+          if (canAccessAllBranches) {
+            branchScopeOptions.push({ value: "ALL", label: "All Branches" });
+            orgZones.forEach((z) => {
+              branchScopeOptions.push({ value: `ZONE:${z.id}`, label: `Zone: ${z.name} (All Branches)` });
+              (z.branches || []).forEach((b) => {
+                branchScopeOptions.push({
+                  value: b.id || b.name,
+                  label: `${b.name} (${z.name})`,
+                });
+              });
+            });
+          } else if (userRole === "ZONAL_HEAD") {
+            const myZone = orgZones.find(
+              (z) =>
+                z.id === currentUser?.zoneId ||
+                z.name.toLowerCase() === (currentUser?.zoneId || "").toLowerCase() ||
+                (z.branches || []).some((b) => b.id === currentUser?.branchId || b.name === currentUser?.branchId),
+            );
+            if (myZone) {
+              branchScopeOptions.push({
+                value: `ZONE:${myZone.id}`,
+                label: `Zone: ${myZone.name} (All Branches)`,
+              });
+              (myZone.branches || []).forEach((b) => {
+                branchScopeOptions.push({
+                  value: b.id || b.name,
+                  label: b.name,
+                });
+              });
+            }
+          } else {
+            const myBranch = orgZones
+              .flatMap((z) => z.branches || [])
+              .find((b) => b.id === currentUser?.branchId || b.name === currentUser?.branchId);
+            if (myBranch) {
+              branchScopeOptions.push({
+                value: myBranch.id || myBranch.name,
+                label: myBranch.name,
+              });
+            } else if (activeBranchId) {
+              branchScopeOptions.push({
+                value: activeBranchId,
+                label: activeBranchId === "ALL" ? "All Branches" : activeBranchId,
+              });
+            }
+          }
+          if (branchScopeOptions.length === 0) {
+            branchScopeOptions.push({ value: "ALL", label: "All Branches" });
+          }
+
+          const resolveBranchLabel = (bVal?: string) => {
+            if (!bVal || bVal === "ALL") return "All Branches";
+            if (bVal.startsWith("ZONE:")) {
+              const zid = bVal.replace(/^ZONE:/i, "");
+              const z = orgZones.find((zn) => zn.id === zid || zn.name === zid);
+              return z ? `Zone: ${z.name}` : `Zone: ${zid}`;
+            }
+            const br = orgZones
+              .flatMap((z) => z.branches || [])
+              .find((b) => b.id === bVal || b.name === bVal);
+            return br ? br.name : bVal;
+          };
 
           const roleOptions: Array<{ id: string; label: string }> = [
             { id: "TEACHER", label: "Shepherd" },
@@ -1501,7 +1587,9 @@ const Settings: React.FC<SettingsProps> = ({
             setEditingLinkId(null);
             setLinkLabel("");
             setLinkChurch(churchUnits[0]?.code || "UJ");
+            setLinkBranchId(branchScopeOptions[0]?.value || activeBranchId || "ALL");
             setLinkTargetView("ATTENDANCE");
+            setLinkAllowedSubfeatures([]);
             setLinkSlug("");
             setLinkAllowedRoles([
               "TEACHER",
@@ -1518,9 +1606,14 @@ const Settings: React.FC<SettingsProps> = ({
           const handleSaveShareLink = () => {
             const viewLabel =
               componentOptions.find((c) => c.value === linkTargetView)?.label || linkTargetView;
+            const effectiveBranch =
+              branchScopeOptions.some((o) => o.value === linkBranchId)
+                ? linkBranchId
+                : branchScopeOptions[0]?.value || "ALL";
+            const branchShort = resolveBranchLabel(effectiveBranch);
             const finalLabel =
               linkLabel.trim() ||
-              `${linkChurch === "CM" ? "All Churches" : `${linkChurch} Church`} ${viewLabel}`;
+              `${linkChurch === "CM" ? `All Churches (${branchShort})` : `${linkChurch} Church`} ${viewLabel}`;
             const rawSlug =
               linkSlug.trim() || `${linkChurch.toLowerCase()}-${linkTargetView.toLowerCase()}`;
             const cleanSlug = sanitizeSlug(rawSlug) || `link-${Date.now().toString().slice(-5)}`;
@@ -1547,7 +1640,9 @@ const Settings: React.FC<SettingsProps> = ({
                       label: finalLabel,
                       slug: cleanSlug,
                       church: linkChurch,
+                      branchId: effectiveBranch,
                       targetView: linkTargetView,
+                      allowedSubfeatures: linkAllowedSubfeatures,
                       allowedRoles: linkAllowedRoles,
                       autoFocusSunday: linkTargetView === "ATTENDANCE" ? linkAutoFocusSunday : false,
                       updatedAt: nowIso,
@@ -1560,7 +1655,9 @@ const Settings: React.FC<SettingsProps> = ({
                 slug: cleanSlug,
                 label: finalLabel,
                 church: linkChurch,
+                branchId: effectiveBranch,
                 targetView: linkTargetView,
+                allowedSubfeatures: linkAllowedSubfeatures,
                 allowedRoles: linkAllowedRoles,
                 autoFocusSunday: linkTargetView === "ATTENDANCE" ? linkAutoFocusSunday : false,
                 isActive: true,
@@ -1684,7 +1781,7 @@ const Settings: React.FC<SettingsProps> = ({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">Church</label>
                       <select
@@ -1702,12 +1799,32 @@ const Settings: React.FC<SettingsProps> = ({
                     </div>
 
                     <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        {linkChurch === "CM" ? "Branch Scope (Required for All Churches)" : "Branch Scope"}
+                      </label>
+                      <select
+                        value={linkBranchId}
+                        onChange={(e) => setLinkBranchId(e.target.value)}
+                        className={`w-full px-3 py-2 bg-white border rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                          linkChurch === "CM" ? "border-indigo-300 bg-indigo-50/40" : "border-slate-200"
+                        }`}
+                      >
+                        {branchScopeOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">Component</label>
                       <select
                         value={linkTargetView}
-                        onChange={(e) =>
-                          setLinkTargetView(e.target.value as ShareableComponentLink["targetView"])
-                        }
+                        onChange={(e) => {
+                          setLinkTargetView(e.target.value as ShareableComponentLink["targetView"]);
+                          setLinkAllowedSubfeatures([]);
+                        }}
                         className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
                         {componentOptions.map((c) => (
@@ -1754,6 +1871,50 @@ const Settings: React.FC<SettingsProps> = ({
                       />
                     </div>
                   </div>
+
+                  {/* Allowed Subcomponents for the Selected Component */}
+                  {availableSubfeatures.length > 0 && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span className="text-[11px] font-bold text-slate-600">
+                          Allowed Subcomponents ({linkAllowedSubfeatures.length === 0 ? "All" : `${linkAllowedSubfeatures.length} selected`})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setLinkAllowedSubfeatures([])}
+                          className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800"
+                        >
+                          Reset to All
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {availableSubfeatures.map((sf) => {
+                          const isSelected = linkAllowedSubfeatures.includes(sf.id);
+                          return (
+                            <button
+                              key={sf.id}
+                              type="button"
+                              onClick={() =>
+                                setLinkAllowedSubfeatures((prev) =>
+                                  prev.includes(sf.id)
+                                    ? prev.filter((id) => id !== sf.id)
+                                    : [...prev, sf.id],
+                                )
+                              }
+                              title={sf.description}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                isSelected
+                                  ? "bg-emerald-600 text-white border-emerald-600"
+                                  : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300"
+                              }`}
+                            >
+                              {sf.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Effective Role Level for Link */}
                   <div>
@@ -1835,10 +1996,16 @@ const Settings: React.FC<SettingsProps> = ({
                                 {lnk.label}
                               </span>
                               <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-extrabold uppercase">
-                                {lnk.church}
+                                {lnk.church === "CM" ? "All Churches" : lnk.church}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
+                                {resolveBranchLabel(lnk.branchId)}
                               </span>
                               <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-bold">
                                 {compLabel}
+                                {lnk.allowedSubfeatures && lnk.allowedSubfeatures.length > 0
+                                  ? ` · ${lnk.allowedSubfeatures.length} sub`
+                                  : ""}
                               </span>
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -1888,7 +2055,9 @@ const Settings: React.FC<SettingsProps> = ({
                                 setEditingLinkId(lnk.id);
                                 setLinkLabel(lnk.label);
                                 setLinkChurch(lnk.church);
+                                setLinkBranchId(lnk.branchId || "ALL");
                                 setLinkTargetView(lnk.targetView);
+                                setLinkAllowedSubfeatures(lnk.allowedSubfeatures || []);
                                 setLinkSlug(lnk.slug);
                                 setLinkAllowedRoles(lnk.allowedRoles || []);
                                 setLinkAutoFocusSunday(lnk.autoFocusSunday !== false);

@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.18.1";
-export const APP_RELEASE_NAME = "Credential-Free Locked Church Direct Links";
+export const APP_VERSION = "1.18.2";
+export const APP_RELEASE_NAME = "Direct Link Branch Scope and Subcomponent Controls";
 export const APP_BUILD_DATE = "2026-12-17";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.18.2",
+    date: "2026-12-17",
+    title: "Direct Link Branch Scope and Subcomponent Controls",
+    badge: "Current Release",
+    changes: [
+      "Added Branch and Zone scope selection to Church Direct Access Links (highlighting All Branches, Zone, or specific Branch when All Churches is selected, bounded by the creating user's access rights).",
+      "Added granular Subcomponent toggles per component in Settings and enforced them automatically inside credential-free Direct Link sessions via scoped permission overrides.",
+    ],
+  },
+  {
     version: "1.18.1",
     date: "2026-12-17",
     title: "Credential-Free Locked Church Direct Links",
-    badge: "Current Release",
     changes: [
       "Updated Church Direct Access Links (`/?link=<slug>`) to open directly into the single allowed component for the configured church without asking for login credentials.",
       "Locked Direct Link sessions to a standalone single-component shell (hiding sidebar, navigation, church switcher, and other modules), blocking Settings links, and adding instant pause/revoke and slug randomization in Settings.",
