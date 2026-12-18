@@ -24,7 +24,6 @@ import {
   getEffectiveChurchConfigs,
   getScopeDisplayLabel,
 } from "../lib/teacherDivision";
-import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import {
   Award,
   Trophy,
@@ -82,6 +81,9 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
   const [activeCategoryId, setActiveCategoryId] = useState<string>(
     DEFAULT_AWARD_CATEGORIES[0].id,
   );
+  const [assignGroupFilter, setAssignGroupFilter] = useState<
+    "ALL" | AwardCategoryConfig["group"]
+  >("ALL");
   const [candidateSearch, setCandidateSearch] = useState<string>("");
   const [unrecognizedOnly, setUnrecognizedOnly] = useState<boolean>(false);
   const [selectedShepherdFilter, setSelectedShepherdFilter] = useState<string>("ALL");
@@ -555,7 +557,7 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
 
         {/* Progress Metrics + 3-Step Switcher */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-          <div className="inline-flex bg-slate-100 p-1 rounded-2xl gap-1 self-start">
+          <div className="flex flex-wrap bg-slate-100 p-1 rounded-2xl gap-1 self-start max-w-full">
             {(
               [
                 { id: "SETUP", label: "1. Categories" },
@@ -712,51 +714,141 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
       )}
 
       {/* STEP 2: GUIDED ASSIGNMENT */}
-      {step === "ASSIGN" && (
-        <div className="space-y-4">
-          {/* Category Quick Selector Bar + Auto-Fill Helper */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                Select Award Category ({enabledCategories.length})
-              </span>
+      {step === "ASSIGN" && (() => {
+        const groupTabs: Array<{ id: "ALL" | AwardCategoryConfig["group"]; label: string; count: number }> = (
+          [
+            { id: "ALL" as const, label: "All", count: enabledCategories.length },
+            {
+              id: "FAITHFULNESS" as const,
+              label: "Faithfulness",
+              count: enabledCategories.filter((c) => c.group === "FAITHFULNESS").length,
+            },
+            {
+              id: "SPIRITUAL" as const,
+              label: "Spiritual",
+              count: enabledCategories.filter((c) => c.group === "SPIRITUAL").length,
+            },
+            {
+              id: "CHARACTER" as const,
+              label: "Character",
+              count: enabledCategories.filter((c) => c.group === "CHARACTER").length,
+            },
+            {
+              id: "SERVICE" as const,
+              label: "Service",
+              count: enabledCategories.filter((c) => c.group === "SERVICE").length,
+            },
+            {
+              id: "CUSTOM" as const,
+              label: "Custom",
+              count: enabledCategories.filter((c) => c.group === "CUSTOM").length,
+            },
+          ]
+        ).filter((g) => g.id === "ALL" || g.count > 0);
+
+        const effectiveGroup = groupTabs.some((g) => g.id === assignGroupFilter)
+          ? assignGroupFilter
+          : "ALL";
+
+        const visibleAssignCategories =
+          effectiveGroup === "ALL"
+            ? enabledCategories
+            : enabledCategories.filter((c) => c.group === effectiveGroup);
+
+        return (
+        <div className="space-y-4 min-w-0">
+          {/* Category Grid Selector (Zero Horizontal Overflow) + Auto-Fill Helper */}
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-3.5 overflow-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="space-y-1">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block">
+                  Select Award Category ({enabledCategories.length})
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {groupTabs.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setAssignGroupFilter(g.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                        effectiveGroup === g.id
+                          ? "bg-slate-800 text-white border-slate-800"
+                          : "bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300"
+                      }`}
+                    >
+                      {g.label} ({g.count})
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={handleAutoFillDataCategories}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 self-start sm:self-center"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 self-start sm:self-center shrink-0"
               >
                 <Sliders size={13} />
                 <span>Auto-Fill Top Data Winners</span>
               </button>
             </div>
 
-            <SmoothHorizontalMenu
-              storageKey="awards_category_bar"
-              activeId={activeCategory?.id || ""}
-              className="flex items-center gap-2 pb-1"
-            >
-              {enabledCategories.map((cat) => {
+            {/* Mobile compact select for narrow screens */}
+            <div className="sm:hidden">
+              <select
+                value={activeCategory?.id || ""}
+                onChange={(e) => setActiveCategoryId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 text-xs font-extrabold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                {visibleAssignCategories.map((cat) => {
+                  const count = localPlan.assignments.filter((a) => a.categoryId === cat.id).length;
+                  return (
+                    <option key={cat.id} value={cat.id}>
+                      {count > 0 ? "✓ " : ""}
+                      {cat.name}
+                      {count > 0 ? ` (${count})` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {/* Responsive Wrapping Category Grid (Desktop and Tablet) */}
+            <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+              {visibleAssignCategories.map((cat) => {
                 const count = localPlan.assignments.filter((a) => a.categoryId === cat.id).length;
                 const isAct = activeCategory?.id === cat.id;
                 return (
                   <button
                     key={cat.id}
                     type="button"
-                    data-menu-id={cat.id}
                     onClick={() => setActiveCategoryId(cat.id)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap border transition-all flex items-center gap-1.5 shrink-0 ${
+                    title={cat.name}
+                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-between gap-2 text-left ${
                       isAct
                         ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
                         : count > 0
-                          ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:border-emerald-300"
-                          : "bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300"
+                          ? "bg-emerald-50 text-emerald-900 border-emerald-200 hover:border-emerald-300"
+                          : "bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40"
                     }`}
                   >
-                    {count > 0 && <CheckCircle2 size={13} />}
-                    <span>{cat.name}</span>
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      {count > 0 ? (
+                        <CheckCircle2 size={13} className="shrink-0" />
+                      ) : (
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isAct
+                              ? "bg-white/80"
+                              : cat.kind === "DATA_DRIVEN"
+                                ? "bg-emerald-500"
+                                : "bg-indigo-400"
+                          }`}
+                        />
+                      )}
+                      <span className="truncate">{cat.name}</span>
+                    </div>
                     {count > 0 && (
                       <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                           isAct ? "bg-white/20 text-white" : "bg-emerald-600 text-white"
                         }`}
                       >
@@ -766,7 +858,7 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                   </button>
                 );
               })}
-            </SmoothHorizontalMenu>
+            </div>
           </div>
 
           {activeCategory && (
@@ -1070,7 +1162,8 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* STEP 3: CEREMONY SUMMARY, EXPORTS, AND CERTIFICATES */}
       {step === "CEREMONY" && (

@@ -16,16 +16,24 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.20.0";
-export const APP_RELEASE_NAME = "Guided Year-End Awards Studio";
+export const APP_VERSION = "1.20.1";
+export const APP_RELEASE_NAME = "Responsive Grouped Awards Category Grid";
 export const APP_BUILD_DATE = "2026-12-18";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.20.1",
+    date: "2026-12-18",
+    title: "Responsive Grouped Awards Category Grid",
+    badge: "Current Release",
+    changes: [
+      "Replaced the horizontal category strip in Year-End Awards → Assign Winners with group filter pills (Faithfulness, Spiritual, Character, Service, Custom), a responsive wrapping grid on tablet/desktop, and a full-width dropdown on mobile to eliminate overflow.",
+    ],
+  },
+  {
     version: "1.20.0",
     date: "2026-12-18",
     title: "Guided Year-End Awards Studio",
-    badge: "Current Release",
     changes: [
       "Added a deterministic Year-End Awards Ranking Engine (awardsEngine.ts) evaluating vacation-adjusted attendance rates, punctuality, H1-to-H2 improvement, newcomer milestones, linked faithful households, and graduating age transitions.",
       "Built the 3-step Year-End Awards Studio inside Reports (Categories Setup, Guided Winner Assignment with fairness badges and Auto-Fill Top Data Winners, and Ceremony MC Script, CSV Export, and Printable Certificates).",
