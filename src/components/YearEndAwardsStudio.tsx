@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   AppData,
   AwardAssignment,
@@ -6,6 +6,7 @@ import {
   AwardTier,
   Church,
   Member,
+  MemberStatus,
   YearlyChurchAwardsPlan,
 } from "../types";
 import { updateSettings } from "../services/storageService";
@@ -21,8 +22,11 @@ import {
 } from "../services/awardsEngine";
 import {
   formatMemberDisplayName,
+  getBranchDisplayName,
   getEffectiveChurchConfigs,
   getScopeDisplayLabel,
+  isStaffOrTeacher,
+  matchesScope,
 } from "../lib/teacherDivision";
 import {
   Award,
@@ -39,6 +43,11 @@ import {
   Users,
   AlertCircle,
   RefreshCw,
+  Edit2,
+  X,
+  Save,
+  Upload,
+  Image as ImageIcon,
 } from "lucide-react";
 
 interface YearEndAwardsStudioProps {
@@ -84,6 +93,9 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
   const [assignGroupFilter, setAssignGroupFilter] = useState<
     "ALL" | AwardCategoryConfig["group"]
   >("ALL");
+  const [assignStatusFilter, setAssignStatusFilter] = useState<
+    "PENDING" | "AWARDED" | "ALL"
+  >("PENDING");
   const [candidateSearch, setCandidateSearch] = useState<string>("");
   const [unrecognizedOnly, setUnrecognizedOnly] = useState<boolean>(false);
   const [selectedShepherdFilter, setSelectedShepherdFilter] = useState<string>("ALL");
@@ -91,6 +103,18 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
   const [copiedScript, setCopiedScript] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Flexible Min. Sundays text draft (allows clearing, typing freely, and immediate reactive recalculation)
+  const [minSundaysInput, setMinSundaysInput] = useState<string>("8");
+  const minSundaysSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Inline editing for ANY existing category (name and description/sub)
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [editingCatName, setEditingCatName] = useState<string>("");
+  const [editingCatDesc, setEditingCatDesc] = useState<string>("");
+
+  // Certificate logo file picker ref
+  const certLogoInputRef = useRef<HTMLInputElement | null>(null);
 
   // New custom category inputs
   const [customCatName, setCustomCatName] = useState<string>("");
@@ -124,7 +148,88 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
 
   useEffect(() => {
     setLocalPlan(plan);
+    setMinSundaysInput(String(plan.minSundaysThreshold ?? 8));
   }, [plan]);
+
+  useEffect(() => {
+    return () => {
+      if (minSundaysSaveTimerRef.current) clearTimeout(minSundaysSaveTimerRef.current);
+    };
+  }, []);
+
+  // Effective numeric threshold reactive to user typing (allows 0..52 smoothly)
+  const effectiveMinSundays = useMemo(() => {
+    const trimmed = minSundaysInput.trim();
+    if (trimmed === "") return 0;
+    const parsed = parseInt(trimmed, 10);
+    if (isNaN(parsed)) return localPlan.minSundaysThreshold;
+    return Math.max(0, Math.min(52, parsed));
+  }, [minSundaysInput, localPlan.minSundaysThreshold]);
+
+  // Scoped leaders/shepherds list for the Certificate Leadership Signatory picker
+  const leadershipSignatoryOptions = useMemo(() => {
+    return (data.members || [])
+      .filter(
+        (m) =>
+          isStaffOrTeacher(m) &&
+          m.status !== MemberStatus.ARCHIVED &&
+          m.status !== MemberStatus.TRANSFERRED &&
+          matchesScope(m, activeBranchId, data.settings?.organization, data.members),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [data.members, activeBranchId, data.settings?.organization]);
+
+  // Resolve exact branch name for certificate header (never uses "CMD" or raw selected church code)
+  const resolveCertificateBranchName = (recipient?: Member): string => {
+    const org = data.settings?.organization;
+    if (recipient?.branchId) {
+      const resolved = getBranchDisplayName(recipient.branchId, org);
+      if (resolved && resolved !== "ALL") return resolved;
+    }
+    if (activeBranchId && activeBranchId !== "ALL" && !activeBranchId.startsWith("ZONE:")) {
+      const resolved = getBranchDisplayName(activeBranchId, org);
+      if (resolved && resolved !== "ALL") return resolved;
+    }
+    const firstConfiguredBranch = org?.zones?.flatMap((z) => z.branches || [])[0];
+    if (firstConfiguredBranch?.name) return firstConfiguredBranch.name;
+    return org?.directorate || "Love Economy Church";
+  };
+
+  const activeCertificateLogo = localPlan.certificateLogoUrl || "/love-economy-logo.png";
+
+  const handleUploadCertificateLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const rawDataUrl = evt.target?.result as string;
+      if (!rawDataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        // Resize safely for crisp certificate printing while keeping Firestore settings lightweight
+        const maxW = 560;
+        const maxH = 220;
+        const scale = Math.min(1, maxW / (img.naturalWidth || 400), maxH / (img.naturalHeight || 200));
+        const cw = Math.max(1, Math.round((img.naturalWidth || 400) * scale));
+        const ch = Math.max(1, Math.round((img.naturalHeight || 200) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.clearRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          const optimized = canvas.toDataURL("image/png");
+          persistPlan({ ...localPlan, certificateLogoUrl: optimized }, "Certificate logo updated");
+        } else {
+          persistPlan({ ...localPlan, certificateLogoUrl: rawDataUrl }, "Certificate logo updated");
+        }
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = "";
+  };
 
   const enabledCategories = useMemo(
     () => localPlan.categories.filter((c) => c.enabled),
@@ -190,9 +295,9 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
       category: activeCategory,
       allMetrics: allChildMetrics,
       assignments: localPlan.assignments,
-      minSundaysThreshold: localPlan.minSundaysThreshold,
+      minSundaysThreshold: effectiveMinSundays,
     });
-  }, [activeCategory, allChildMetrics, localPlan.assignments, localPlan.minSundaysThreshold]);
+  }, [activeCategory, allChildMetrics, localPlan.assignments, effectiveMinSundays]);
 
   const shepherdNamesInScope = useMemo(() => {
     const set = new Set<string>();
@@ -422,6 +527,13 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
     localPlan.categories.forEach((c) => catMap.set(c.id, c));
     const origin = window.location.origin;
 
+    const resolvedLogoSrc = activeCertificateLogo.startsWith("data:") || activeCertificateLogo.startsWith("http")
+      ? activeCertificateLogo
+      : `${origin}${activeCertificateLogo.startsWith("/") ? "" : "/"}${activeCertificateLogo}`;
+
+    const leaderSignatoryName = (localPlan.leadershipSignatoryName || "").trim();
+    const leaderSignatoryTitle = (localPlan.leadershipSignatoryTitle || "Ministry Leadership").trim();
+
     const escapeHtml = (s: string) =>
       s
         .replace(/&/g, "&amp;")
@@ -436,6 +548,11 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
         const recipient = escapeHtml(m?.name || "Recipient");
         const awardTitle = escapeHtml(cat?.name || "Excellence Award");
         const tierLabel = escapeHtml(formatAwardTierLabel(asg.tier));
+        const branchTitle = escapeHtml(resolveCertificateBranchName(m).toUpperCase());
+        const assignedShepherdObj = m?.assignedTeacherId ? memberById.get(m.assignedTeacherId) : undefined;
+        const assignedShepherdFullName = assignedShepherdObj
+          ? escapeHtml(formatMemberDisplayName(assignedShepherdObj))
+          : "";
         const citation = escapeHtml(
           asg.citation?.trim() ||
             asg.metricSnapshot ||
@@ -445,17 +562,25 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
         return `
           <section class="cert-page">
             <div class="cert-frame">
-              <img src="${origin}/icon-192.svg?v=2" alt="CMD Logo" class="cert-logo" />
-              <div class="cert-org">CHILDREN'S MINISTRY DIRECTORATE · ${escapeHtml(churchDisplayLabel.toUpperCase())}</div>
+              <img src="${resolvedLogoSrc}" alt="Church Logo" class="cert-logo" />
+              <div class="cert-org">${branchTitle}</div>
               <h1 class="cert-heading">Certificate of Recognition</h1>
               <div class="cert-sub">Presented with joy and gratitude to</div>
               <div class="cert-name">${recipient}</div>
               <div class="cert-badge">${awardTitle}${asg.tier !== "WINNER" ? ` · ${tierLabel}` : ""}</div>
               <p class="cert-citation">${citation}</p>
               <div class="cert-footer">
-                <div><div class="sig-line"></div><span>Children's Ministry Leadership</span></div>
+                <div class="sig-block">
+                  ${leaderSignatoryName ? `<div class="sig-name">${escapeHtml(leaderSignatoryName)}</div>` : `<div class="sig-spacer"></div>`}
+                  <div class="sig-line"></div>
+                  <span>${escapeHtml(leaderSignatoryTitle)}</span>
+                </div>
                 <div class="cert-year">${localPlan.year} Christmas Awards</div>
-                <div><div class="sig-line"></div><span>Assigned Shepherd</span></div>
+                <div class="sig-block">
+                  ${assignedShepherdFullName ? `<div class="sig-name">${assignedShepherdFullName}</div>` : `<div class="sig-spacer"></div>`}
+                  <div class="sig-line"></div>
+                  <span>Assigned Shepherd</span>
+                </div>
               </div>
             </div>
           </section>
@@ -468,22 +593,25 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
     win.document.write(`<!DOCTYPE html>
       <html>
         <head>
-          <title>${escapeHtml(churchDisplayLabel)} ${localPlan.year} Awards Certificates</title>
+          <title>${escapeHtml(resolveCertificateBranchName())} ${localPlan.year} Awards Certificates</title>
           <style>
             @page { size: landscape; margin: 0.4in; }
             body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #f8fafc; }
             .cert-page { page-break-after: always; display: flex; align-items: center; justify-content: center; min-height: 92vh; padding: 16px; box-sizing: border-box; }
-            .cert-frame { width: 100%; max-width: 960px; background: #ffffff; border: 8px double #4f46e5; border-radius: 24px; padding: 42px 52px; text-align: center; box-sizing: border-box; }
-            .cert-logo { width: 64px; height: 64px; margin-bottom: 12px; }
-            .cert-org { font-size: 12px; font-weight: 800; letter-spacing: 0.16em; color: #4f46e5; margin-bottom: 10px; }
-            .cert-heading { font-size: 38px; font-weight: 800; margin: 0 0 8px; color: #0f172a; }
-            .cert-sub { font-size: 15px; color: #64748b; margin-bottom: 14px; }
-            .cert-name { font-size: 40px; font-weight: 800; color: #312e81; margin: 8px 0 18px; border-bottom: 2px solid #e0e7ff; display: inline-block; padding: 0 28px 8px; }
-            .cert-badge { display: inline-block; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; padding: 8px 20px; border-radius: 999px; font-size: 16px; font-weight: 800; margin: 6px 0 18px; }
-            .cert-citation { font-size: 15px; line-height: 1.6; color: #334155; max-width: 680px; margin: 0 auto 36px; }
-            .cert-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 24px; font-size: 12px; color: #64748b; }
-            .sig-line { width: 190px; border-top: 1.5px solid #94a3b8; margin: 0 auto 6px; }
-            .cert-year { font-weight: 800; color: #4f46e5; font-size: 13px; }
+            .cert-frame { width: 100%; max-width: 960px; background: #ffffff; border: 8px double #4f46e5; border-radius: 24px; padding: 38px 52px; text-align: center; box-sizing: border-box; }
+            .cert-logo { max-height: 76px; max-width: 280px; width: auto; height: auto; object-fit: contain; margin: 0 auto 12px; display: block; }
+            .cert-org { font-size: 13px; font-weight: 800; letter-spacing: 0.16em; color: #4f46e5; margin-bottom: 10px; }
+            .cert-heading { font-size: 36px; font-weight: 800; margin: 0 0 8px; color: #0f172a; }
+            .cert-sub { font-size: 15px; color: #64748b; margin-bottom: 12px; }
+            .cert-name { font-size: 38px; font-weight: 800; color: #312e81; margin: 8px 0 16px; border-bottom: 2px solid #e0e7ff; display: inline-block; padding: 0 28px 8px; }
+            .cert-badge { display: inline-block; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; padding: 8px 20px; border-radius: 999px; font-size: 16px; font-weight: 800; margin: 6px 0 16px; }
+            .cert-citation { font-size: 15px; line-height: 1.6; color: #334155; max-width: 680px; margin: 0 auto 30px; }
+            .cert-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 20px; font-size: 12px; color: #64748b; }
+            .sig-block { min-width: 210px; text-align: center; }
+            .sig-name { font-size: 14px; font-weight: 700; color: #1e293b; margin-bottom: 4px; }
+            .sig-spacer { height: 22px; }
+            .sig-line { width: 210px; border-top: 1.5px solid #94a3b8; margin: 0 auto 6px; }
+            .cert-year { font-weight: 800; color: #4f46e5; font-size: 13px; padding-bottom: 4px; }
           </style>
         </head>
         <body>${certPages}<script>window.onload = function() { window.print(); };</script></body>
@@ -541,17 +669,54 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
               <span className="font-semibold text-slate-500">Min. Sundays:</span>
               <input
-                type="number"
-                min={1}
-                max={40}
-                value={localPlan.minSundaysThreshold}
+                type="text"
+                inputMode="numeric"
+                value={minSundaysInput}
                 onChange={(e) => {
-                  const val = Math.max(1, Math.min(40, Number(e.target.value) || 1));
-                  persistPlan({ ...localPlan, minSundaysThreshold: val });
+                  const digitsOnly = e.target.value.replace(/[^\d]/g, "").slice(0, 2);
+                  setMinSundaysInput(digitsOnly);
+                  if (minSundaysSaveTimerRef.current) clearTimeout(minSundaysSaveTimerRef.current);
+                  if (digitsOnly !== "") {
+                    const num = Math.max(0, Math.min(52, parseInt(digitsOnly, 10)));
+                    minSundaysSaveTimerRef.current = setTimeout(() => {
+                      persistPlan({ ...localPlan, minSundaysThreshold: num });
+                    }, 550);
+                  }
                 }}
-                className="w-12 px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 text-xs font-extrabold text-slate-800 text-center"
+                onBlur={() => {
+                  const finalNum =
+                    minSundaysInput.trim() === ""
+                      ? 0
+                      : Math.max(0, Math.min(52, parseInt(minSundaysInput, 10) || 0));
+                  setMinSundaysInput(String(finalNum));
+                  if (finalNum !== localPlan.minSundaysThreshold) {
+                    persistPlan({ ...localPlan, minSundaysThreshold: finalNum }, `Min. Sundays set to ${finalNum}`);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    (e.target as HTMLInputElement).blur();
+                  }
+                }}
+                aria-label="Minimum Sundays threshold"
+                className="w-12 px-1.5 py-0.5 rounded-lg bg-white border border-slate-200 text-xs font-extrabold text-slate-800 text-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                persistPlan(
+                  { ...localPlan, minSundaysThreshold: effectiveMinSundays },
+                  `Saved ${selectedYear} awards`,
+                )
+              }
+              disabled={isSaving}
+              className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold transition-colors flex items-center gap-1.5"
+            >
+              <Save size={13} />
+              <span>Save {selectedYear}</span>
+            </button>
           </div>
         </div>
 
@@ -653,7 +818,9 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                   {GROUP_LABELS[groupKey]}
                 </h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {cats.map((cat) => (
+                  {cats.map((cat) => {
+                    const isEditing = editingCatId === cat.id;
+                    return (
                     <div
                       key={cat.id}
                       className={`p-3.5 rounded-2xl border flex items-start justify-between gap-3 transition-all ${
@@ -662,50 +829,116 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                           : "bg-slate-50/70 border-slate-200/70 opacity-65"
                       }`}
                     >
-                      <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={cat.enabled}
-                          onChange={(e) => {
-                            const nextCats = localPlan.categories.map((c) =>
-                              c.id === cat.id ? { ...c, enabled: e.target.checked } : c,
-                            );
-                            persistPlan({ ...localPlan, categories: nextCats });
-                          }}
-                          className="mt-1 rounded text-indigo-600 focus:ring-indigo-500"
-                        />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-xs sm:text-sm text-slate-900">
-                              {cat.name}
-                            </span>
-                            {cat.kind === "DATA_DRIVEN" && (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-extrabold uppercase">
-                                Auto-Ranked
-                              </span>
+                      {isEditing ? (
+                        <div className="flex-1 space-y-2 min-w-0">
+                          <input
+                            type="text"
+                            value={editingCatName}
+                            onChange={(e) => setEditingCatName(e.target.value)}
+                            placeholder="Category title"
+                            className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-indigo-300 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          <input
+                            type="text"
+                            value={editingCatDesc}
+                            onChange={(e) => setEditingCatDesc(e.target.value)}
+                            placeholder="Category sub-description / criteria"
+                            className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cleanName = editingCatName.trim();
+                                if (!cleanName) return;
+                                const nextCats = localPlan.categories.map((c) =>
+                                  c.id === cat.id
+                                    ? {
+                                        ...c,
+                                        name: cleanName,
+                                        description: editingCatDesc.trim() || c.description,
+                                      }
+                                    : c,
+                                );
+                                setEditingCatId(null);
+                                persistPlan({ ...localPlan, categories: nextCats }, "Category updated");
+                              }}
+                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
+                            >
+                              <Check size={12} /> Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingCatId(null)}
+                              className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-bold flex items-center gap-1"
+                            >
+                              <X size={12} /> Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={cat.enabled}
+                              onChange={(e) => {
+                                const nextCats = localPlan.categories.map((c) =>
+                                  c.id === cat.id ? { ...c, enabled: e.target.checked } : c,
+                                );
+                                persistPlan({ ...localPlan, categories: nextCats });
+                              }}
+                              className="mt-1 rounded text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-xs sm:text-sm text-slate-900">
+                                  {cat.name}
+                                </span>
+                                {cat.kind === "DATA_DRIVEN" && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-extrabold uppercase">
+                                    Auto-Ranked
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                                {cat.description}
+                              </p>
+                            </div>
+                          </label>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCatId(cat.id);
+                                setEditingCatName(cat.name);
+                                setEditingCatDesc(cat.description);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                              title="Edit category and description"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            {cat.isCustom && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextCats = localPlan.categories.filter((c) => c.id !== cat.id);
+                                  const nextAsg = localPlan.assignments.filter((a) => a.categoryId !== cat.id);
+                                  persistPlan({ ...localPlan, categories: nextCats, assignments: nextAsg });
+                                }}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                title="Delete custom category"
+                              >
+                                <Trash2 size={14} />
+                              </button>
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                            {cat.description}
-                          </p>
-                        </div>
-                      </label>
-                      {cat.isCustom && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextCats = localPlan.categories.filter((c) => c.id !== cat.id);
-                            const nextAsg = localPlan.assignments.filter((a) => a.categoryId !== cat.id);
-                            persistPlan({ ...localPlan, categories: nextCats, assignments: nextAsg });
-                          }}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                          title="Delete custom category"
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        </>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             );
@@ -715,33 +948,43 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
 
       {/* STEP 2: GUIDED ASSIGNMENT */}
       {step === "ASSIGN" && (() => {
+        const pendingCategories = enabledCategories.filter((c) => !assignedCategoryIds.has(c.id));
+        const awardedCategories = enabledCategories.filter((c) => assignedCategoryIds.has(c.id));
+
+        const statusScopedCategories =
+          assignStatusFilter === "PENDING"
+            ? pendingCategories
+            : assignStatusFilter === "AWARDED"
+              ? awardedCategories
+              : enabledCategories;
+
         const groupTabs: Array<{ id: "ALL" | AwardCategoryConfig["group"]; label: string; count: number }> = (
           [
-            { id: "ALL" as const, label: "All", count: enabledCategories.length },
+            { id: "ALL" as const, label: "All", count: statusScopedCategories.length },
             {
               id: "FAITHFULNESS" as const,
               label: "Faithfulness",
-              count: enabledCategories.filter((c) => c.group === "FAITHFULNESS").length,
+              count: statusScopedCategories.filter((c) => c.group === "FAITHFULNESS").length,
             },
             {
               id: "SPIRITUAL" as const,
               label: "Spiritual",
-              count: enabledCategories.filter((c) => c.group === "SPIRITUAL").length,
+              count: statusScopedCategories.filter((c) => c.group === "SPIRITUAL").length,
             },
             {
               id: "CHARACTER" as const,
               label: "Character",
-              count: enabledCategories.filter((c) => c.group === "CHARACTER").length,
+              count: statusScopedCategories.filter((c) => c.group === "CHARACTER").length,
             },
             {
               id: "SERVICE" as const,
               label: "Service",
-              count: enabledCategories.filter((c) => c.group === "SERVICE").length,
+              count: statusScopedCategories.filter((c) => c.group === "SERVICE").length,
             },
             {
               id: "CUSTOM" as const,
               label: "Custom",
-              count: enabledCategories.filter((c) => c.group === "CUSTOM").length,
+              count: statusScopedCategories.filter((c) => c.group === "CUSTOM").length,
             },
           ]
         ).filter((g) => g.id === "ALL" || g.count > 0);
@@ -752,34 +995,72 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
 
         const visibleAssignCategories =
           effectiveGroup === "ALL"
-            ? enabledCategories
-            : enabledCategories.filter((c) => c.group === effectiveGroup);
+            ? statusScopedCategories
+            : statusScopedCategories.filter((c) => c.group === effectiveGroup);
 
         return (
         <div className="space-y-4 min-w-0">
-          {/* Category Grid Selector (Zero Horizontal Overflow) + Auto-Fill Helper */}
+          {/* Category Grid Selector (Zero Horizontal Overflow + Yet to Award / Awarded Separation) */}
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-3.5 overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="space-y-1">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-500 block">
-                  Select Award Category ({enabledCategories.length})
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {groupTabs.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setAssignGroupFilter(g.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
-                        effectiveGroup === g.id
-                          ? "bg-slate-800 text-white border-slate-800"
-                          : "bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300"
-                      }`}
-                    >
-                      {g.label} ({g.count})
-                    </button>
-                  ))}
+              <div className="space-y-2">
+                {/* Status Filter: Yet to Award vs Awarded */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAssignStatusFilter("PENDING")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all ${
+                      assignStatusFilter === "PENDING"
+                        ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300"
+                    }`}
+                  >
+                    Yet to Award ({pendingCategories.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssignStatusFilter("AWARDED")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all flex items-center gap-1 ${
+                      assignStatusFilter === "AWARDED"
+                        ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                        : "bg-emerald-50/70 text-emerald-800 border-emerald-200 hover:border-emerald-300"
+                    }`}
+                  >
+                    <CheckCircle2 size={13} />
+                    <span>Awarded ({awardedCategories.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAssignStatusFilter("ALL")}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                      assignStatusFilter === "ALL"
+                        ? "bg-slate-800 text-white border-slate-800"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
+                    All ({enabledCategories.length})
+                  </button>
                 </div>
+
+                {/* Group Sub-Filter Pills */}
+                {groupTabs.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {groupTabs.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setAssignGroupFilter(g.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                          effectiveGroup === g.id
+                            ? "bg-slate-800 text-white border-slate-800"
+                            : "bg-slate-50 text-slate-600 border-slate-200 hover:border-indigo-300"
+                        }`}
+                      >
+                        {g.label} ({g.count})
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -791,74 +1072,100 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
               </button>
             </div>
 
-            {/* Mobile compact select for narrow screens */}
-            <div className="sm:hidden">
-              <select
-                value={activeCategory?.id || ""}
-                onChange={(e) => setActiveCategoryId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 text-xs font-extrabold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                {visibleAssignCategories.map((cat) => {
-                  const count = localPlan.assignments.filter((a) => a.categoryId === cat.id).length;
-                  return (
-                    <option key={cat.id} value={cat.id}>
-                      {count > 0 ? "✓ " : ""}
-                      {cat.name}
-                      {count > 0 ? ` (${count})` : ""}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-
-            {/* Responsive Wrapping Category Grid (Desktop and Tablet) */}
-            <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-              {visibleAssignCategories.map((cat) => {
-                const count = localPlan.assignments.filter((a) => a.categoryId === cat.id).length;
-                const isAct = activeCategory?.id === cat.id;
-                return (
+            {visibleAssignCategories.length === 0 ? (
+              <div className="p-5 rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/40 text-center space-y-1.5">
+                <CheckCircle2 size={22} className="mx-auto text-emerald-600" />
+                <div className="text-xs font-extrabold text-emerald-900">
+                  {assignStatusFilter === "PENDING"
+                    ? "All active categories have been awarded and saved!"
+                    : "No categories in this filter yet."}
+                </div>
+                {assignStatusFilter === "PENDING" && awardedCategories.length > 0 && (
                   <button
-                    key={cat.id}
                     type="button"
-                    onClick={() => setActiveCategoryId(cat.id)}
-                    title={cat.name}
-                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-between gap-2 text-left ${
-                      isAct
-                        ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                        : count > 0
-                          ? "bg-emerald-50 text-emerald-900 border-emerald-200 hover:border-emerald-300"
-                          : "bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40"
-                    }`}
+                    onClick={() => setAssignStatusFilter("AWARDED")}
+                    className="mt-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
                   >
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                      {count > 0 ? (
-                        <CheckCircle2 size={13} className="shrink-0" />
-                      ) : (
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            isAct
-                              ? "bg-white/80"
-                              : cat.kind === "DATA_DRIVEN"
-                                ? "bg-emerald-500"
-                                : "bg-indigo-400"
-                          }`}
-                        />
-                      )}
-                      <span className="truncate">{cat.name}</span>
-                    </div>
-                    {count > 0 && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
-                          isAct ? "bg-white/20 text-white" : "bg-emerald-600 text-white"
+                    Review Awarded Categories ({awardedCategories.length})
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Mobile compact select for narrow screens */}
+                <div className="sm:hidden">
+                  <select
+                    value={
+                      visibleAssignCategories.some((c) => c.id === activeCategory?.id)
+                        ? activeCategory?.id || ""
+                        : visibleAssignCategories[0]?.id || ""
+                    }
+                    onChange={(e) => setActiveCategoryId(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 text-xs font-extrabold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {visibleAssignCategories.map((cat) => {
+                      const count = localPlan.assignments.filter((a) => a.categoryId === cat.id).length;
+                      return (
+                        <option key={cat.id} value={cat.id}>
+                          {count > 0 ? "✓ " : ""}
+                          {cat.name}
+                          {count > 0 ? ` (${count})` : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {/* Responsive Wrapping Category Grid (Desktop and Tablet) */}
+                <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+                  {visibleAssignCategories.map((cat) => {
+                    const count = localPlan.assignments.filter((a) => a.categoryId === cat.id).length;
+                    const isAct = activeCategory?.id === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setActiveCategoryId(cat.id)}
+                        title={cat.name}
+                        className={`w-full min-w-0 px-3 py-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-between gap-2 text-left ${
+                          isAct
+                            ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                            : count > 0
+                              ? "bg-emerald-50 text-emerald-900 border-emerald-200 hover:border-emerald-300"
+                              : "bg-slate-50 text-slate-700 border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40"
                         }`}
                       >
-                        {count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                          {count > 0 ? (
+                            <CheckCircle2 size={13} className="shrink-0" />
+                          ) : (
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isAct
+                                  ? "bg-white/80"
+                                  : cat.kind === "DATA_DRIVEN"
+                                    ? "bg-emerald-500"
+                                    : "bg-indigo-400"
+                              }`}
+                            />
+                          )}
+                          <span className="truncate">{cat.name}</span>
+                        </div>
+                        {count > 0 && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                              isAct ? "bg-white/20 text-white" : "bg-emerald-600 text-white"
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
 
           {activeCategory && (
@@ -1168,6 +1475,157 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
       {/* STEP 3: CEREMONY SUMMARY, EXPORTS, AND CERTIFICATES */}
       {step === "CEREMONY" && (
         <div className="space-y-4">
+          {/* Certificate Branding, Logo Replacement, and Signatories Panel */}
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
+                  <ImageIcon size={17} className="text-indigo-600" />
+                  Certificate Branding and Signatories
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Branch name ({resolveCertificateBranchName()}) and each child's Assigned Shepherd name are placed automatically on certificates.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Certificate Logo Picker and Upload */}
+              <div className="lg:col-span-5 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Certificate Logo
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-14 w-36 rounded-xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 overflow-hidden">
+                    <img
+                      src={activeCertificateLogo}
+                      alt="Certificate Logo Preview"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        persistPlan(
+                          { ...localPlan, certificateLogoUrl: "/love-economy-logo.png" },
+                          "Using Love Economy Church logo",
+                        )
+                      }
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                        activeCertificateLogo === "/love-economy-logo.png"
+                          ? "bg-indigo-600 text-white border-indigo-600"
+                          : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300"
+                      }`}
+                    >
+                      Love Economy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        persistPlan(
+                          { ...localPlan, certificateLogoUrl: "/icon-192.svg?v=2" },
+                          "Using CMD logo",
+                        )
+                      }
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-all ${
+                        activeCertificateLogo === "/icon-192.svg?v=2"
+                          ? "bg-indigo-600 text-white border-indigo-600"
+                          : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300"
+                      }`}
+                    >
+                      CMD Emblem
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => certLogoInputRef.current?.click()}
+                      className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1"
+                    >
+                      <Upload size={12} />
+                      <span>Replace Logo</span>
+                    </button>
+                    <input
+                      ref={certLogoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleUploadCertificateLogo}
+                      className="hidden"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Leadership Signatory Selector */}
+              <div className="lg:col-span-7 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                  Leadership Signatory on Certificate
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Select Leader
+                    </label>
+                    <select
+                      value={localPlan.leadershipSignatoryId || ""}
+                      onChange={(e) => {
+                        const selId = e.target.value;
+                        const found = leadershipSignatoryOptions.find((m) => m.id === selId);
+                        persistPlan(
+                          {
+                            ...localPlan,
+                            leadershipSignatoryId: selId,
+                            leadershipSignatoryName: found ? formatMemberDisplayName(found) : localPlan.leadershipSignatoryName || "",
+                          },
+                          "Leadership signatory updated",
+                        );
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">-- Choose Leader --</option>
+                      {leadershipSignatoryOptions.map((ldr) => (
+                        <option key={ldr.id} value={ldr.id}>
+                          {formatMemberDisplayName(ldr)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Printed Name
+                    </label>
+                    <input
+                      type="text"
+                      value={localPlan.leadershipSignatoryName || ""}
+                      onChange={(e) =>
+                        setLocalPlan({ ...localPlan, leadershipSignatoryName: e.target.value })
+                      }
+                      onBlur={() => persistPlan(localPlan)}
+                      placeholder="e.g. Pastor John Doe"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Signature Title
+                    </label>
+                    <input
+                      type="text"
+                      value={localPlan.leadershipSignatoryTitle ?? "Ministry Leadership"}
+                      onChange={(e) =>
+                        setLocalPlan({ ...localPlan, leadershipSignatoryTitle: e.target.value })
+                      }
+                      onBlur={() => persistPlan(localPlan)}
+                      placeholder="e.g. Branch Coordinator"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1 self-start">

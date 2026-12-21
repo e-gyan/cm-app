@@ -569,9 +569,29 @@ const App: React.FC = () => {
       setSyncStatus("Cloud Synced");
     });
 
+    // Reflect branch renames immediately in activeBranchId and currentUser across the whole UI
+    const handleBranchRenamed = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ oldBranchId?: string; oldName?: string; newName?: string }>).detail;
+      if (!detail?.newName) return;
+      const matchesOld = (val?: string) => {
+        if (!val) return false;
+        const v = val.trim().toLowerCase();
+        return (
+          (detail.oldBranchId && v === detail.oldBranchId.trim().toLowerCase()) ||
+          (detail.oldName && v === detail.oldName.trim().toLowerCase())
+        );
+      };
+      setActiveBranchId((prev) => (matchesOld(prev) ? detail.newName! : prev));
+      setCurrentUser((prev) =>
+        prev && matchesOld(prev.branchId) ? { ...prev, branchId: detail.newName! } : prev,
+      );
+    };
+    window.addEventListener("branchRenamed", handleBranchRenamed);
+
     return () => {
       if (unsubscribeRealtime) unsubscribeRealtime();
       unsubData();
+      window.removeEventListener("branchRenamed", handleBranchRenamed);
     };
   }, []);
 

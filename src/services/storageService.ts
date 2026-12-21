@@ -653,21 +653,8 @@ const parseAppDataDoc = (docData: any): AppData => {
   );
   data.attendance = data.attendance.filter((a) => !(a as any).isMock);
 
-  // Automatic Migration: Attach all data and records of "Thesaurus HQ" to "Thesaurus"
-  let hasThesaurusMigrations = false;
-
-  if (data.settings?.organization?.zones) {
-    data.settings.organization.zones = data.settings.organization.zones.map((zone) => ({
-      ...zone,
-      branches: (zone.branches || []).map((b) => {
-        if (isThesaurusHQ(b.name)) {
-          hasThesaurusMigrations = true;
-          return { ...b, name: "Thesaurus" };
-        }
-        return b;
-      }),
-    }));
-  }
+  // Legacy Thesaurus HQ migration disabled so admins can freely rename any branch to any name
+  const hasThesaurusMigrations = false;
 
   let hasVisitorMigrations = false;
 
@@ -676,17 +663,6 @@ const parseAppDataDoc = (docData: any): AppData => {
     let bId = m.branchId;
     let ch = m.assignedChurch;
     let mType = m.type;
-
-    if (isThesaurusHQ(bId)) {
-      bId = "Thesaurus";
-      changed = true;
-      hasThesaurusMigrations = true;
-    }
-    if (isThesaurusHQ(ch)) {
-      ch = "Thesaurus";
-      changed = true;
-      hasThesaurusMigrations = true;
-    }
     // Automatically merge legacy "Visitor" records into FNF only when FNF & First Timers combining is enabled
     if (isFnfCombined(data.settings) && ((mType as string) === "Visitor" || (mType as any) === MemberType.VISITOR)) {
       if (!m.previousType) {
@@ -703,50 +679,14 @@ const parseAppDataDoc = (docData: any): AppData => {
     return m;
   });
 
-  data.attendance = data.attendance.map((a) => {
-    if (isThesaurusHQ(a.branchId)) {
-      hasThesaurusMigrations = true;
-      return { ...a, branchId: "Thesaurus" };
-    }
-    return a;
-  });
-
-  data.transactions = (data.transactions || []).map((t) => {
-    if (isThesaurusHQ(t.branchId)) {
-      hasThesaurusMigrations = true;
-      return { ...t, branchId: "Thesaurus" };
-    }
-    return t;
-  });
-
-  data.outreachSessions = (data.outreachSessions || []).map((s) => {
-    if (isThesaurusHQ(s.branchId)) {
-      hasThesaurusMigrations = true;
-      return { ...s, branchId: "Thesaurus" };
-    }
-    return s;
-  });
-
   let hasPrayerDurationMigrations = false;
   data.prayerSchedule = (data.prayerSchedule || []).map((p) => {
     let updated = p;
-    if (isThesaurusHQ(p.branchId)) {
-      hasThesaurusMigrations = true;
-      updated = { ...updated, branchId: "Thesaurus" };
-    }
     if (updated.isCompleted && (!updated.durationMins || updated.durationMins <= 0)) {
       hasPrayerDurationMigrations = true;
       updated = { ...updated, durationMins: 30 };
     }
     return updated;
-  });
-
-  data.notifications = (data.notifications || []).map((n) => {
-    if (isThesaurusHQ(n.branchId)) {
-      hasThesaurusMigrations = true;
-      return { ...n, branchId: "Thesaurus" };
-    }
-    return n;
   });
 
   // Automatic promotion of First Timers (Visitors) with 2+ attendances to FNF
@@ -1781,9 +1721,32 @@ export const renameBranchCascade = async (
     const v = val.trim();
     if (v.toLowerCase() === trimmedOldName.toLowerCase()) return true;
     if (oldBranchId && v === oldBranchId) return true;
-    if (trimmedOldName.toLowerCase() === "thesaurus" && isThesaurusHQ(v)) return true;
-    if (isThesaurusHQ(trimmedOldName) && v.toLowerCase() === "thesaurus") return true;
     return false;
+  };
+
+  // Ensure the organization settings tree cleanly reflects the renamed branch (immutable clone)
+  const finalSettings: AppSettings = {
+    ...updatedSettings,
+    organization: updatedSettings.organization
+      ? {
+          ...updatedSettings.organization,
+          zones: (updatedSettings.organization.zones || []).map((z) => ({
+            ...z,
+            branches: (z.branches || []).map((b) => {
+              if (
+                (oldBranchId && b.id === oldBranchId) ||
+                b.name.trim().toLowerCase() === trimmedOldName.toLowerCase()
+              ) {
+                return { ...b, id: trimmedNewName, name: trimmedNewName };
+              }
+              return b;
+            }),
+          })),
+        }
+      : updatedSettings.organization,
+    shareLinks: (updatedSettings.shareLinks || []).map((lnk) =>
+      isTargetBranch(lnk.branchId) ? { ...lnk, branchId: trimmedNewName } : lnk,
+    ),
   };
 
   // 1. Cascade to members
@@ -1882,7 +1845,7 @@ export const renameBranchCascade = async (
   // 9. Atomic commit to memoryCache, local storage, and Firestore
   const updatedData: AppData = {
     ...current,
-    settings: updatedSettings,
+    settings: finalSettings,
     members,
     attendance,
     transactions,
@@ -1895,9 +1858,26 @@ export const renameBranchCascade = async (
   saveLocalCache(memoryCache);
   notifySubscribers(memoryCache);
 
+  // Notify live React state (App.tsx activeBranchId & currentUser) immediately
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("branchRenamed", {
+          detail: {
+            oldBranchId,
+            oldName: trimmedOldName,
+            newName: trimmedNewName,
+          },
+        }),
+      );
+    } catch {
+      // Ignore event dispatch errors
+    }
+  }
+
   pendingUpdates = {
     ...pendingUpdates,
-    settings: updatedSettings,
+    settings: finalSettings,
     members,
     attendance,
     transactions,

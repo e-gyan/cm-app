@@ -3391,20 +3391,26 @@ const Settings: React.FC<SettingsProps> = ({
 
                 const handleRenameBranch = async (zoneIndex: number, branchIndex: number, branch: any) => {
                   const newName = editingBranchName.trim();
-                  const oldName = branch.name;
+                  const oldName = (branch.name || "").trim();
                   if (!newName || newName === oldName) {
                     setEditingBranchId(null);
                     return;
                   }
 
                   const branchId = branch.id || `branch-${zoneIndex}-${branchIndex}`;
-                  const updatedZones = [...org.zones];
-                  updatedZones[zoneIndex].branches[branchIndex] = {
-                    ...updatedZones[zoneIndex].branches[branchIndex],
-                    name: newName,
-                  };
+                  // Strictly immutable update so React & Firestore detect the change cleanly
+                  const updatedZones = (org.zones || []).map((z: any, zi: number) =>
+                    zi === zoneIndex
+                      ? {
+                          ...z,
+                          branches: (z.branches || []).map((b: any, bi: number) =>
+                            bi === branchIndex ? { ...b, id: newName, name: newName } : b,
+                          ),
+                        }
+                      : z,
+                  );
                   const updatedOrg = { ...org, zones: updatedZones };
-                  const updatedSettings = {
+                  const updatedSettings: AppSettings = {
                     ...localSettings,
                     organization: updatedOrg,
                   };
@@ -3663,16 +3669,22 @@ const Settings: React.FC<SettingsProps> = ({
                                             />
                                             <button
                                               type="button"
-                                              onClick={() => handleRenameBranch(zIndex, bIndex, branch)}
-                                              className="p-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors shrink-0"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleRenameBranch(zIndex, bIndex, branch);
+                                              }}
+                                              className="p-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded transition-colors shrink-0"
                                               title="Save Branch Name"
                                             >
                                               <Check size={13} />
                                             </button>
                                             <button
                                               type="button"
-                                              onClick={() => setEditingBranchId(null)}
-                                              className="p-1 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded transition-colors shrink-0"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                setEditingBranchId(null);
+                                              }}
+                                              className="p-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded transition-colors shrink-0"
                                               title="Cancel"
                                             >
                                               <X size={13} />

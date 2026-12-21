@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.20.1";
-export const APP_RELEASE_NAME = "Responsive Grouped Awards Category Grid";
-export const APP_BUILD_DATE = "2026-12-18";
+export const APP_VERSION = "1.20.2";
+export const APP_RELEASE_NAME = "Branch Rename Sync Fix and Custom Certificate Branding";
+export const APP_BUILD_DATE = "2026-12-21";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.20.2",
+    date: "2026-12-21",
+    title: "Branch Rename Sync Fix and Custom Certificate Branding",
+    badge: "Current Release",
+    changes: [
+      "Fixed branch renaming in Settings -> Organization by removing legacy Thesaurus HQ auto-overwrite, cloning organization state immutably, updating branch IDs consistently, and syncing activeBranchId and currentUser live across the app via the branchRenamed event.",
+      "Extracted the transparent Love Economy Church logo (public/love-economy-logo.png) and added a Certificate Branding panel in Year-End Awards to switch or upload custom certificate logos, display the exact branch name, select the Leadership signatory, and print each child's Assigned Shepherd name.",
+      "Added Yet to Award vs. Awarded category filters, inline editing for all existing award categories and descriptions, explicit yearly Save confirmation, and a responsive Min. Sundays input.",
+    ],
+  },
   {
     version: "1.20.1",
     date: "2026-12-18",
     title: "Responsive Grouped Awards Category Grid",
-    badge: "Current Release",
     changes: [
       "Replaced the horizontal category strip in Year-End Awards → Assign Winners with group filter pills (Faithfulness, Spiritual, Character, Service, Custom), a responsive wrapping grid on tablet/desktop, and a full-width dropdown on mobile to eliminate overflow.",
     ],

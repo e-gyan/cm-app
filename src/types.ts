@@ -304,6 +304,10 @@ export interface YearlyChurchAwardsPlan {
   minSundaysThreshold: number;
   categories: AwardCategoryConfig[];
   assignments: AwardAssignment[];
+  certificateLogoUrl?: string;
+  leadershipSignatoryId?: string;
+  leadershipSignatoryName?: string;
+  leadershipSignatoryTitle?: string;
   updatedAt: string;
 }
 
