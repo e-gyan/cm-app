@@ -71,6 +71,13 @@ import {
   Copy,
 } from "lucide-react";
 import { themeColorPalettes, applyTheme } from "../lib/theme";
+import {
+  FESTIVE_THEME_META,
+  getEffectiveFestiveConfig,
+  resolveActiveFestiveTheme,
+  applyFestiveCssVariables,
+} from "../lib/festiveSeasons";
+import { FestiveSeasonConfig, FestiveSeasonId } from "../types";
 import { APP_FEATURES_REGISTRY, DEFAULT_SETTINGS } from "../constants";
 
 interface SettingsProps {
@@ -3858,6 +3865,254 @@ const Settings: React.FC<SettingsProps> = ({
                   },
                 )}
               </div>
+
+              {/* CHRISTIAN FESTIVE SEASONS MANAGER */}
+              {(() => {
+                const effFestive = getEffectiveFestiveConfig(localSettings.festiveTheme);
+                const livePreviewTheme = resolveActiveFestiveTheme(effFestive);
+                const monthNames = [
+                  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+                ];
+
+                const saveFestive = (next: FestiveSeasonConfig) => {
+                  applyComponentSetting({ festiveTheme: next });
+                  applyFestiveCssVariables(resolveActiveFestiveTheme(next));
+                };
+
+                const seasonKeys: Array<Exclude<FestiveSeasonId, "NONE">> = [
+                  "CHRISTMAS",
+                  "NEW_YEAR",
+                  "EASTER",
+                  "PENTECOST",
+                  "HARVEST",
+                ];
+
+                return (
+                  <div className="pt-6 border-t border-slate-200/80 space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h4 className="font-extrabold text-base text-slate-900">
+                          Christian Festive Seasons
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Automatically style Login, headers, and seasonal accents for Christmas, New Year, Easter, Pentecost, and Harvest.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 self-start sm:self-center">
+                        <span
+                          className={`px-3 py-1 rounded-full text-[11px] font-extrabold border ${livePreviewTheme.pillClass}`}
+                        >
+                          Active Now: {livePreviewTheme.name}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Master Controls */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={effFestive.enabled}
+                          onChange={(e) =>
+                            saveFestive({ ...effFestive, enabled: e.target.checked })
+                          }
+                          className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div className="text-xs">
+                          <div className="font-bold text-slate-900">Enable Festive Themes</div>
+                          <div className="text-slate-500">Applies across Login and app surfaces.</div>
+                        </div>
+                      </label>
+
+                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                        <label className="block text-[11px] font-bold text-slate-600">
+                          Activation Mode
+                        </label>
+                        <div className="inline-flex bg-white border border-slate-200 p-0.5 rounded-xl w-full">
+                          <button
+                            type="button"
+                            onClick={() => saveFestive({ ...effFestive, mode: "AUTO" })}
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                              effFestive.mode === "AUTO"
+                                ? "bg-indigo-600 text-white shadow-xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Auto by Date
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => saveFestive({ ...effFestive, mode: "MANUAL" })}
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                              effFestive.mode === "MANUAL"
+                                ? "bg-indigo-600 text-white shadow-xs"
+                                : "text-slate-600 hover:text-slate-900"
+                            }`}
+                          >
+                            Manual Select
+                          </button>
+                        </div>
+                      </div>
+
+                      <label className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={effFestive.showSubtleParticles}
+                          onChange={(e) =>
+                            saveFestive({ ...effFestive, showSubtleParticles: e.target.checked })
+                          }
+                          className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div className="text-xs">
+                          <div className="font-bold text-slate-900">Subtle Ambient Motion</div>
+                          <div className="text-slate-500">Gentle snowfall or warm light particles.</div>
+                        </div>
+                      </label>
+                    </div>
+
+                    {/* Manual Season Override Picker */}
+                    {effFestive.enabled && effFestive.mode === "MANUAL" && (
+                      <div className="p-4 rounded-2xl bg-indigo-50/50 border border-indigo-200/80 space-y-2.5">
+                        <div className="text-xs font-extrabold text-indigo-950">
+                          Choose Active Season Manually
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {(["NONE", ...seasonKeys] as FestiveSeasonId[]).map((sid) => {
+                            const meta = FESTIVE_THEME_META[sid];
+                            const isSel = effFestive.manualSeason === sid;
+                            return (
+                              <button
+                                key={sid}
+                                type="button"
+                                onClick={() => saveFestive({ ...effFestive, manualSeason: sid })}
+                                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 ${
+                                  isSel
+                                    ? "bg-slate-900 text-white border-slate-900 shadow-sm"
+                                    : "bg-white text-slate-700 border-slate-200 hover:border-indigo-300"
+                                }`}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: meta.primaryHex }}
+                                />
+                                <span>{meta.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Editable Calendar Schedules & Greetings */}
+                    <div className="space-y-2.5">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                        Annual Christian Season Schedules and Greetings
+                      </div>
+                      <div className="space-y-2.5">
+                        {seasonKeys.map((sid) => {
+                          const meta = FESTIVE_THEME_META[sid];
+                          const sched = effFestive.schedules[sid];
+                          const updateSched = (patch: Partial<typeof sched>) => {
+                            saveFestive({
+                              ...effFestive,
+                              schedules: {
+                                ...effFestive.schedules,
+                                [sid]: { ...sched, ...patch },
+                              },
+                            });
+                          };
+
+                          return (
+                            <div
+                              key={sid}
+                              className={`p-3.5 rounded-2xl border transition-all grid grid-cols-1 lg:grid-cols-12 gap-3 items-center ${
+                                sched.enabled
+                                  ? "bg-white border-slate-200/90"
+                                  : "bg-slate-50/70 border-slate-200/60 opacity-65"
+                              }`}
+                            >
+                              <div className="lg:col-span-3 flex items-center gap-2.5 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  checked={sched.enabled}
+                                  onChange={(e) => updateSched({ enabled: e.target.checked })}
+                                  className="rounded text-indigo-600 focus:ring-indigo-500 shrink-0"
+                                />
+                                <span
+                                  className="w-3 h-3 rounded-full shrink-0"
+                                  style={{ backgroundColor: meta.primaryHex }}
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-extrabold text-slate-900 truncate">
+                                    {meta.name}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 truncate">
+                                    {monthNames[sched.startMonth - 1]} {sched.startDay} – {monthNames[sched.endMonth - 1]} {sched.endDay}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="lg:col-span-5 flex flex-wrap items-center gap-1.5 text-xs">
+                                <span className="text-[11px] font-bold text-slate-500">From:</span>
+                                <select
+                                  value={sched.startMonth}
+                                  onChange={(e) => updateSched({ startMonth: Number(e.target.value) })}
+                                  className="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"
+                                >
+                                  {monthNames.map((mn, idx) => (
+                                    <option key={mn} value={idx + 1}>{mn}</option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={31}
+                                  value={sched.startDay}
+                                  onChange={(e) =>
+                                    updateSched({ startDay: Math.max(1, Math.min(31, Number(e.target.value) || 1)) })
+                                  }
+                                  className="w-12 px-1.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-center text-slate-800"
+                                />
+                                <span className="text-[11px] font-bold text-slate-500 ml-1">To:</span>
+                                <select
+                                  value={sched.endMonth}
+                                  onChange={(e) => updateSched({ endMonth: Number(e.target.value) })}
+                                  className="px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"
+                                >
+                                  {monthNames.map((mn, idx) => (
+                                    <option key={mn} value={idx + 1}>{mn}</option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={31}
+                                  value={sched.endDay}
+                                  onChange={(e) =>
+                                    updateSched({ endDay: Math.max(1, Math.min(31, Number(e.target.value) || 1)) })
+                                  }
+                                  className="w-12 px-1.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-center text-slate-800"
+                                />
+                              </div>
+
+                              <div className="lg:col-span-4">
+                                <input
+                                  type="text"
+                                  value={sched.customGreeting || ""}
+                                  onChange={(e) => updateSched({ customGreeting: e.target.value })}
+                                  placeholder={meta.defaultGreeting}
+                                  className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

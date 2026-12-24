@@ -296,6 +296,31 @@ export interface AwardAssignment {
   assignedAt: string;
 }
 
+export type FestiveSeasonId =
+  | "NONE"
+  | "CHRISTMAS"
+  | "NEW_YEAR"
+  | "EASTER"
+  | "PENTECOST"
+  | "HARVEST";
+
+export interface FestiveSeasonScheduleItem {
+  enabled: boolean;
+  startMonth: number; // 1..12
+  startDay: number;   // 1..31
+  endMonth: number;   // 1..12
+  endDay: number;     // 1..31
+  customGreeting?: string;
+}
+
+export interface FestiveSeasonConfig {
+  enabled: boolean;
+  mode: "AUTO" | "MANUAL";
+  manualSeason: FestiveSeasonId;
+  showSubtleParticles: boolean;
+  schedules?: Partial<Record<Exclude<FestiveSeasonId, "NONE">, FestiveSeasonScheduleItem>>;
+}
+
 export interface YearlyChurchAwardsPlan {
   key: string; // e.g., "2026__UJ__ALL"
   year: number;
@@ -305,6 +330,7 @@ export interface YearlyChurchAwardsPlan {
   categories: AwardCategoryConfig[];
   assignments: AwardAssignment[];
   certificateLogoUrl?: string;
+  certificateBorderStyle?: "FESTIVE_CHRISTMAS" | "CLASSIC";
   leadershipSignatoryId?: string;
   leadershipSignatoryName?: string;
   leadershipSignatoryTitle?: string;
@@ -336,6 +362,7 @@ export interface AppSettings {
   drivePhotoArchive?: DrivePhotoArchiveConfig;
   shareLinks?: ShareableComponentLink[];
   yearEndAwards?: Record<string, YearlyChurchAwardsPlan>;
+  festiveTheme?: FestiveSeasonConfig;
 }
 
 export interface AttendanceRecord {

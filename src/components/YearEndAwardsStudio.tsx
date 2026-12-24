@@ -533,6 +533,7 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
 
     const leaderSignatoryName = (localPlan.leadershipSignatoryName || "").trim();
     const leaderSignatoryTitle = (localPlan.leadershipSignatoryTitle || "Ministry Leadership").trim();
+    const isFestiveBorder = (localPlan.certificateBorderStyle || "FESTIVE_CHRISTMAS") === "FESTIVE_CHRISTMAS";
 
     const escapeHtml = (s: string) =>
       s
@@ -540,6 +541,26 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+
+    const cornerGarlandSvg = (cls: string) =>
+      isFestiveBorder
+        ? `<svg class="corner-garland ${cls}" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <path d="M12 106 C 14 54, 54 14, 106 12" stroke="#d97706" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M20 96 C 22 58, 58 22, 96 20" stroke="#065f46" stroke-width="1.4" stroke-dasharray="3 4"/>
+            <path d="M22 26 C 36 14, 56 18, 62 30 C 48 36, 32 36, 22 26 Z" fill="#065f46"/>
+            <path d="M26 22 C 14 36, 18 56, 30 62 C 36 48, 36 32, 26 22 Z" fill="#047857"/>
+            <path d="M52 16 C 64 8, 82 10, 88 20 C 76 26, 62 24, 52 16 Z" fill="#059669" opacity="0.9"/>
+            <path d="M16 52 C 8 64, 10 82, 20 88 C 26 76, 24 62, 16 52 Z" fill="#059669" opacity="0.9"/>
+            <circle cx="30" cy="30" r="6.5" fill="#b91c1c"/>
+            <circle cx="41" cy="24" r="5" fill="#dc2626"/>
+            <circle cx="24" cy="41" r="5" fill="#dc2626"/>
+            <circle cx="28" cy="28" r="1.8" fill="#fecaca"/>
+            <circle cx="72" cy="36" r="3" fill="#f59e0b"/>
+            <circle cx="36" cy="72" r="3" fill="#f59e0b"/>
+            <path d="M88 30 L92 34 L88 38 L84 34 Z" fill="#d97706" opacity="0.8"/>
+            <path d="M30 88 L34 92 L30 96 L26 92 Z" fill="#d97706" opacity="0.8"/>
+          </svg>`
+        : "";
 
     const certPages = localPlan.assignments
       .map((asg) => {
@@ -561,25 +582,32 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
         );
         return `
           <section class="cert-page">
-            <div class="cert-frame">
-              <img src="${resolvedLogoSrc}" alt="Church Logo" class="cert-logo" />
-              <div class="cert-org">${branchTitle}</div>
-              <h1 class="cert-heading">Certificate of Recognition</h1>
-              <div class="cert-sub">Presented with joy and gratitude to</div>
-              <div class="cert-name">${recipient}</div>
-              <div class="cert-badge">${awardTitle}${asg.tier !== "WINNER" ? ` · ${tierLabel}` : ""}</div>
-              <p class="cert-citation">${citation}</p>
-              <div class="cert-footer">
-                <div class="sig-block">
-                  ${leaderSignatoryName ? `<div class="sig-name">${escapeHtml(leaderSignatoryName)}</div>` : `<div class="sig-spacer"></div>`}
-                  <div class="sig-line"></div>
-                  <span>${escapeHtml(leaderSignatoryTitle)}</span>
-                </div>
-                <div class="cert-year">${localPlan.year} Christmas Awards</div>
-                <div class="sig-block">
-                  ${assignedShepherdFullName ? `<div class="sig-name">${assignedShepherdFullName}</div>` : `<div class="sig-spacer"></div>`}
-                  <div class="sig-line"></div>
-                  <span>Assigned Shepherd</span>
+            <div class="cert-frame ${isFestiveBorder ? "cert-festive" : "cert-classic"}">
+              ${cornerGarlandSvg("tl")}
+              ${cornerGarlandSvg("tr")}
+              ${cornerGarlandSvg("bl")}
+              ${cornerGarlandSvg("br")}
+              <div class="cert-inner">
+                ${isFestiveBorder ? `<div class="festive-ribbon">Merry Christmas · Season of Joy</div>` : ""}
+                <img src="${resolvedLogoSrc}" alt="Church Logo" class="cert-logo" />
+                <div class="cert-org">${branchTitle}</div>
+                <h1 class="cert-heading">Certificate of Recognition</h1>
+                <div class="cert-sub">Presented with joy and gratitude to</div>
+                <div class="cert-name">${recipient}</div>
+                <div class="cert-badge">${awardTitle}${asg.tier !== "WINNER" ? ` · ${tierLabel}` : ""}</div>
+                <p class="cert-citation">${citation}</p>
+                <div class="cert-footer">
+                  <div class="sig-block">
+                    ${leaderSignatoryName ? `<div class="sig-name">${escapeHtml(leaderSignatoryName)}</div>` : `<div class="sig-spacer"></div>`}
+                    <div class="sig-line"></div>
+                    <span>${escapeHtml(leaderSignatoryTitle)}</span>
+                  </div>
+                  <div class="cert-year">${localPlan.year} Christmas Awards</div>
+                  <div class="sig-block">
+                    ${assignedShepherdFullName ? `<div class="sig-name">${assignedShepherdFullName}</div>` : `<div class="sig-spacer"></div>`}
+                    <div class="sig-line"></div>
+                    <span>Assigned Shepherd</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -595,23 +623,58 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
         <head>
           <title>${escapeHtml(resolveCertificateBranchName())} ${localPlan.year} Awards Certificates</title>
           <style>
-            @page { size: landscape; margin: 0.4in; }
-            body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #f8fafc; }
-            .cert-page { page-break-after: always; display: flex; align-items: center; justify-content: center; min-height: 92vh; padding: 16px; box-sizing: border-box; }
-            .cert-frame { width: 100%; max-width: 960px; background: #ffffff; border: 8px double #4f46e5; border-radius: 24px; padding: 38px 52px; text-align: center; box-sizing: border-box; }
-            .cert-logo { max-height: 76px; max-width: 280px; width: auto; height: auto; object-fit: contain; margin: 0 auto 12px; display: block; }
-            .cert-org { font-size: 13px; font-weight: 800; letter-spacing: 0.16em; color: #4f46e5; margin-bottom: 10px; }
-            .cert-heading { font-size: 36px; font-weight: 800; margin: 0 0 8px; color: #0f172a; }
-            .cert-sub { font-size: 15px; color: #64748b; margin-bottom: 12px; }
-            .cert-name { font-size: 38px; font-weight: 800; color: #312e81; margin: 8px 0 16px; border-bottom: 2px solid #e0e7ff; display: inline-block; padding: 0 28px 8px; }
-            .cert-badge { display: inline-block; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; padding: 8px 20px; border-radius: 999px; font-size: 16px; font-weight: 800; margin: 6px 0 16px; }
-            .cert-citation { font-size: 15px; line-height: 1.6; color: #334155; max-width: 680px; margin: 0 auto 30px; }
-            .cert-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 20px; font-size: 12px; color: #64748b; }
+            @page { size: landscape; margin: 0.35in; }
+            * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+            body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Arial, sans-serif; color: #1d1d1f; background: #f5f5f7; }
+            .cert-page { page-break-after: always; display: flex; align-items: center; justify-content: center; min-height: 93vh; padding: 12px; box-sizing: border-box; }
+            .cert-frame { position: relative; width: 100%; max-width: 980px; border-radius: 26px; padding: 14px; box-sizing: border-box; overflow: hidden; }
+            .cert-classic { background: #ffffff; border: 8px double #4f46e5; padding: 38px 52px; }
+            .cert-festive {
+              background: linear-gradient(135deg, #fffdf7 0%, #ffffff 50%, #fef9f2 100%);
+              border: 5px solid #065f46;
+              box-shadow: inset 0 0 0 4px #ffffff, inset 0 0 0 7px #b91c1c, inset 0 0 0 11px #fffdf7, inset 0 0 0 13px #d97706;
+            }
+            .cert-festive .cert-inner {
+              position: relative;
+              z-index: 2;
+              border: 1.5px dashed rgba(217, 119, 6, 0.55);
+              border-radius: 16px;
+              padding: 28px 54px 32px;
+              text-align: center;
+              background: radial-gradient(circle at 50% 0%, rgba(254, 243, 199, 0.42), transparent 55%);
+            }
+            .cert-classic .cert-inner { text-align: center; }
+            .corner-garland { position: absolute; width: 108px; height: 108px; z-index: 3; pointer-events: none; }
+            .corner-garland.tl { top: 10px; left: 10px; }
+            .corner-garland.tr { top: 10px; right: 10px; transform: scaleX(-1); }
+            .corner-garland.bl { bottom: 10px; left: 10px; transform: scaleY(-1); }
+            .corner-garland.br { bottom: 10px; right: 10px; transform: scale(-1, -1); }
+            .festive-ribbon {
+              display: inline-block;
+              background: linear-gradient(90deg, #991b1b, #b91c1c, #065f46);
+              color: #fef3c7;
+              font-size: 11px;
+              font-weight: 800;
+              letter-spacing: 0.16em;
+              text-transform: uppercase;
+              padding: 5px 18px;
+              border-radius: 999px;
+              border: 1px solid #f59e0b;
+              margin-bottom: 12px;
+            }
+            .cert-logo { max-height: 70px; max-width: 260px; width: auto; height: auto; object-fit: contain; margin: 0 auto 10px; display: block; }
+            .cert-org { font-size: 12px; font-weight: 800; letter-spacing: 0.16em; color: ${isFestiveBorder ? "#065f46" : "#4f46e5"}; margin-bottom: 8px; }
+            .cert-heading { font-size: 35px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 6px; color: #0f172a; }
+            .cert-sub { font-size: 14px; color: #64748b; margin-bottom: 10px; }
+            .cert-name { font-size: 36px; font-weight: 800; color: ${isFestiveBorder ? "#7f1d1d" : "#312e81"}; margin: 6px 0 14px; border-bottom: 2px solid ${isFestiveBorder ? "#fde68a" : "#e0e7ff"}; display: inline-block; padding: 0 28px 6px; }
+            .cert-badge { display: inline-block; background: ${isFestiveBorder ? "#fef2f2" : "#eef2ff"}; color: ${isFestiveBorder ? "#991b1b" : "#3730a3"}; border: 1.5px solid ${isFestiveBorder ? "#f59e0b" : "#c7d2fe"}; padding: 7px 20px; border-radius: 999px; font-size: 15px; font-weight: 800; margin: 4px 0 14px; }
+            .cert-citation { font-size: 14px; line-height: 1.55; color: #334155; max-width: 660px; margin: 0 auto 24px; }
+            .cert-footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-top: 16px; font-size: 12px; color: #64748b; }
             .sig-block { min-width: 210px; text-align: center; }
             .sig-name { font-size: 14px; font-weight: 700; color: #1e293b; margin-bottom: 4px; }
-            .sig-spacer { height: 22px; }
-            .sig-line { width: 210px; border-top: 1.5px solid #94a3b8; margin: 0 auto 6px; }
-            .cert-year { font-weight: 800; color: #4f46e5; font-size: 13px; padding-bottom: 4px; }
+            .sig-spacer { height: 20px; }
+            .sig-line { width: 210px; border-top: 1.5px solid ${isFestiveBorder ? "#d97706" : "#94a3b8"}; margin: 0 auto 6px; }
+            .cert-year { font-weight: 800; color: ${isFestiveBorder ? "#065f46" : "#4f46e5"}; font-size: 13px; padding-bottom: 4px; }
           </style>
         </head>
         <body>${certPages}<script>window.onload = function() { window.print(); };</script></body>
@@ -1486,6 +1549,40 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                 <p className="text-xs text-slate-500 mt-0.5">
                   Branch name ({resolveCertificateBranchName()}) and each child's Assigned Shepherd name are placed automatically on certificates.
                 </p>
+              </div>
+              <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    persistPlan(
+                      { ...localPlan, certificateBorderStyle: "FESTIVE_CHRISTMAS" },
+                      "Christmas Joy certificate border selected",
+                    )
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                    (localPlan.certificateBorderStyle || "FESTIVE_CHRISTMAS") === "FESTIVE_CHRISTMAS"
+                      ? "bg-red-700 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Christmas Joy Border
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    persistPlan(
+                      { ...localPlan, certificateBorderStyle: "CLASSIC" },
+                      "Classic certificate border selected",
+                    )
+                  }
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                    localPlan.certificateBorderStyle === "CLASSIC"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Classic Border
+                </button>
               </div>
             </div>
 

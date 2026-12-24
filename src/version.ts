@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.20.2";
-export const APP_RELEASE_NAME = "Branch Rename Sync Fix and Custom Certificate Branding";
-export const APP_BUILD_DATE = "2026-12-21";
+export const APP_VERSION = "1.21.0";
+export const APP_RELEASE_NAME = "Apple HIG Glass UI, Christian Festive Seasons, and Christmas Joy Certificates";
+export const APP_BUILD_DATE = "2026-12-24";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.21.0",
+    date: "2026-12-24",
+    title: "Apple HIG Glass UI, Christian Festive Seasons, and Christmas Joy Certificates",
+    badge: "Current Release",
+    changes: [
+      "Upgraded global typography and surfaces to an Apple HIG system font stack (SF Pro Display / SF Pro Text / Inter), frosted glass headers, hairline borders, tabular numerals, and soft ambient elevation across the entire app.",
+      "Added a configurable Christian Festive Seasons engine (Christmas through Dec 31, New Year, Easter, Pentecost, and Harvest and Thanksgiving) managed under Settings -> Theme Colors, with Auto-by-Date and Manual Override modes, customizable dates and greetings, and seasonal styling on Login and the app shell.",
+      "Designed a festive Christmas Joy certificate border (evergreen pine, crimson, warm gold filigree, botanical holly corner garlands, and top ribbon) with a Classic toggle in Year-End Awards.",
+    ],
+  },
   {
     version: "1.20.2",
     date: "2026-12-21",
     title: "Branch Rename Sync Fix and Custom Certificate Branding",
-    badge: "Current Release",
     changes: [
       "Fixed branch renaming in Settings -> Organization by removing legacy Thesaurus HQ auto-overwrite, cloning organization state immutably, updating branch IDs consistently, and syncing activeBranchId and currentUser live across the app via the branchRenamed event.",
       "Extracted the transparent Love Economy Church logo (public/love-economy-logo.png) and added a Certificate Branding panel in Year-End Awards to switch or upload custom certificate logos, display the exact branch name, select the Leadership signatory, and print each child's Assigned Shepherd name.",

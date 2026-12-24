@@ -50,6 +50,12 @@ import { ChangelogModal } from "./components/ChangelogModal";
 import { ModalPortal } from "./components/ModalPortal";
 import { SmoothHorizontalMenu } from "./components/SmoothHorizontalMenu";
 import { AppLogoSlot } from "./components/AppLogoSlot";
+import { FestiveAmbientOverlay } from "./components/FestiveAmbientOverlay";
+import {
+  resolveActiveFestiveTheme,
+  getEffectiveFestiveConfig,
+  applyFestiveCssVariables,
+} from "./lib/festiveSeasons";
 import { SUITE_APPS } from "./config/suiteApps";
 import {
   AppSuiteSwitcherButton,
@@ -327,6 +333,20 @@ const App: React.FC = () => {
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [festiveBannerDismissed, setFestiveBannerDismissed] = useState(false);
+
+  const effectiveFestiveCfg = useMemo(
+    () => getEffectiveFestiveConfig(data.settings?.festiveTheme),
+    [data.settings?.festiveTheme],
+  );
+  const activeFestiveTheme = useMemo(
+    () => resolveActiveFestiveTheme(effectiveFestiveCfg),
+    [effectiveFestiveCfg],
+  );
+
+  useEffect(() => {
+    applyFestiveCssVariables(activeFestiveTheme);
+  }, [activeFestiveTheme]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [liveAlertToast, setLiveAlertToast] = useState<{
@@ -1394,7 +1414,12 @@ const App: React.FC = () => {
   }
 
   if (!currentUser) {
-    return <Login onLogin={handleLogin} />;
+    return (
+      <Login
+        onLogin={handleLogin}
+        festiveConfig={data.settings?.festiveTheme}
+      />
+    );
   }
 
   const NavItem = ({
@@ -1576,7 +1601,11 @@ const App: React.FC = () => {
   );
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900 font-sans overflow-hidden">
+    <div className="flex h-screen bg-[#f5f5f7] text-[#1d1d1f] font-sans overflow-hidden relative">
+      <FestiveAmbientOverlay
+        theme={activeFestiveTheme}
+        enabled={effectiveFestiveCfg.enabled && effectiveFestiveCfg.showSubtleParticles}
+      />
       {/* Sidebar Navigation (Desktop Only) */}
       <aside
         className={`
@@ -1756,6 +1785,29 @@ const App: React.FC = () => {
                 <X size={16} />
               </button>
             </div>
+          </div>
+        )}
+        {/* Festive Christian Season Ribbon (Christmas, New Year, Easter, Pentecost, Harvest) */}
+        {activeFestiveTheme.id !== "NONE" && !festiveBannerDismissed && (
+          <div
+            className={`bg-gradient-to-r ${activeFestiveTheme.bannerGradientClass} text-white px-4 sm:px-6 py-1.5 flex items-center justify-between gap-2 text-xs z-30 shrink-0 shadow-xs`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-bold tracking-wide shrink-0">
+                {activeFestiveTheme.badgeText}
+              </span>
+              <span className="font-semibold text-white/95 truncate">
+                {activeFestiveTheme.greeting}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFestiveBannerDismissed(true)}
+              className="p-1 text-white/75 hover:text-white rounded-lg transition-colors shrink-0"
+              aria-label="Dismiss seasonal banner"
+            >
+              <X size={13} />
+            </button>
           </div>
         )}
         {/* Interactive Demo Mode Banner (/demo) */}
