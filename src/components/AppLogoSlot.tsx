@@ -1,5 +1,4 @@
-import React from "react";
-import { Shield } from "lucide-react";
+import React, { useState, useEffect } from "react";
 
 interface AppLogoSlotProps {
   size?: number;
@@ -10,9 +9,8 @@ interface AppLogoSlotProps {
 
 /**
  * AppLogoSlot Component
- * Replaces generic sparkles across the app with an extensible brand mark.
- * Supports custom uploaded logo URLs (via church organization settings or local storage),
- * and defaults to an elegant Children's Ministry insignia.
+ * Renders the organization's custom uploaded brand logo (synced via Settings -> Theme Colors)
+ * or falls back to the minimalist sanctuary arch emblem.
  */
 export const AppLogoSlot: React.FC<AppLogoSlotProps> = ({
   size = 24,
@@ -20,21 +18,49 @@ export const AppLogoSlot: React.FC<AppLogoSlotProps> = ({
   logoUrl,
   alt = "Ministry Logo",
 }) => {
-  // Check prop or cached uploaded brand logo
-  const activeLogo = logoUrl || (typeof window !== "undefined" ? localStorage.getItem("cm_app_custom_logo") : null);
+  const [storedLogo, setStoredLogo] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return localStorage.getItem("cm_app_custom_logo");
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    const refreshLogo = () => {
+      try {
+        setStoredLogo(localStorage.getItem("cm_app_custom_logo"));
+      } catch {
+        setStoredLogo(null);
+      }
+    };
+    window.addEventListener("appLogoUpdated", refreshLogo);
+    window.addEventListener("storage", refreshLogo);
+    return () => {
+      window.removeEventListener("appLogoUpdated", refreshLogo);
+      window.removeEventListener("storage", refreshLogo);
+    };
+  }, []);
+
+  const activeLogo = logoUrl || storedLogo;
 
   if (activeLogo) {
     return (
-      <img
-        src={activeLogo}
-        alt={alt}
-        className={`object-contain rounded-lg ${className}`}
+      <div
+        className={`inline-flex items-center justify-center relative overflow-hidden rounded-xl ${className}`}
         style={{ width: size, height: size }}
-      />
+        aria-label={alt}
+      >
+        <img
+          src={activeLogo}
+          alt={alt}
+          className="w-full h-full object-contain"
+        />
+      </div>
     );
   }
 
-  // Default to the new CM Ministry logo
   return (
     <div
       className={`inline-flex items-center justify-center relative ${className}`}

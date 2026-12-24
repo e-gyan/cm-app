@@ -92,6 +92,8 @@ import { MemberAvatar } from "./MemberAvatar";
 import { PhotoStudioModal } from "./PhotoStudioModal";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
+import { ChildJourneyTimelineModal } from "./HumanIntelligenceHubCards";
+import { getEffectiveHumanIntelligenceConfig } from "../services/humanIntelligenceService";
 import {
   BarChart,
   Bar,
@@ -272,6 +274,9 @@ const MembersList: React.FC<MembersListProps> = ({
 
   // HISTORY MODAL STATE
   const [historyMemberId, setHistoryMemberId] = useState<string | null>(null);
+  const [journeyMemberId, setJourneyMemberId] = useState<string | null>(null);
+  const enableJourneyTimeline =
+    getEffectiveHumanIntelligenceConfig(data.settings).pastoralCare.enableJourneyTimeline;
   const [selectedHistoryMonth, setSelectedHistoryMonth] = useState<string | null>(null);
   const [historyStatusFilter, setHistoryStatusFilter] = useState<"ALL" | "PRESENT" | "ABSENT" | "VACATION">("ALL");
 
@@ -1765,6 +1770,15 @@ const MembersList: React.FC<MembersListProps> = ({
                                   <LineChart size={16} />
                                 </button>
                               )}
+                              {!isTeacherSection && enableJourneyTimeline && (
+                                <button
+                                  onClick={() => setJourneyMemberId(member.id)}
+                                  className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                                  title="Spiritual Journey and Pastoral Notes"
+                                >
+                                  <Heart size={16} />
+                                </button>
+                              )}
                               <button
                                 onClick={() => openTransferModal(member)}
                                 className="p-2 text-fuchsia-600 hover:bg-fuchsia-50 rounded-lg transition-colors"
@@ -2069,6 +2083,15 @@ const MembersList: React.FC<MembersListProps> = ({
                               title="History"
                             >
                               <LineChart size={17} />
+                            </button>
+                          )}
+                          {!isTeacherSection && enableJourneyTimeline && (
+                            <button
+                              onClick={() => setJourneyMemberId(member.id)}
+                              className="p-2 text-rose-600 bg-rose-50 rounded-xl hover:bg-rose-100 transition-colors shadow-2xs"
+                              title="Journey Timeline"
+                            >
+                              <Heart size={17} />
                             </button>
                           )}
                           <button
@@ -3918,6 +3941,14 @@ const MembersList: React.FC<MembersListProps> = ({
         onSave={handleSavePhotoStudio}
         currentPhotoUrl={formData.photoUrl}
         memberName={formData.name || (editingId ? "Member" : "New Member")}
+      />
+
+      {/* WHOLE-CHILD SPIRITUAL JOURNEY TIMELINE MODAL */}
+      <ChildJourneyTimelineModal
+        member={journeyMemberId ? data.members.find((m) => m.id === journeyMemberId) || null : null}
+        data={data}
+        onClose={() => setJourneyMemberId(null)}
+        onUpdate={onUpdate}
       />
 
       {/* HISTORY MODAL */}

@@ -16,16 +16,28 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.21.0";
-export const APP_RELEASE_NAME = "Apple HIG Glass UI, Christian Festive Seasons, and Christmas Joy Certificates";
+export const APP_VERSION = "1.22.0";
+export const APP_RELEASE_NAME = "2027 Human-Intelligent Care, Guided App Logo Studio, and Dynamic Certificate Designer";
 export const APP_BUILD_DATE = "2026-12-24";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.22.0",
+    date: "2026-12-24",
+    title: "2027 Human-Intelligent Care, Guided App Logo Studio, and Dynamic Certificate Designer",
+    badge: "Current Release",
+    changes: [
+      "Added context-configurable 2027 Human-Intelligent Care modules managed under Settings -> Components and Attendance -> Human Intelligence: Sunday Morning Shepherd Brief (birthdays, vacation returns, new First Timers, and warm check-ins), Whole-Child Spiritual Journey Timeline (milestones, private pastoral and safety notes, photo consent, and warm transition handoff card), and Shepherd Care and Burnout Support Guard.",
+      "Added Zero-Friction Sunday Operations in Attendance: daily Secure Parent Pick-Up Pass codes (configurable per church, default I and K) and browser Voice Dictation inside Smart Paste Attendance.",
+      "Added Weekly Parent Snapshot (custom lesson theme, memory verse, and one-tap WhatsApp copy), Ask CMD zero-PII natural-language local query bar, and Year-Over-Year Discipleship Funnel comparison on the Dashboard.",
+      "Added a Guided App Logo Replacer under Settings -> Theme Colors with recommended 512x512 sizing guidance, Fit vs. Fill square optimization, Love Economy and Default presets, multi-size previews, and live sync across Login, Sidebar, Mobile Header, and Direct Links.",
+      "Built a Dynamic Certificate Studio in both Settings and Year-End Awards allowing users to choose from 6 border themes, toggle and reorder all 11 certificate elements, customize orientation, paper tone, colors, logo size, headings, and scripture verses globally or per individual award category with live preview.",
+    ],
+  },
+  {
     version: "1.21.0",
     date: "2026-12-24",
     title: "Apple HIG Glass UI, Christian Festive Seasons, and Christmas Joy Certificates",
-    badge: "Current Release",
     changes: [
       "Upgraded global typography and surfaces to an Apple HIG system font stack (SF Pro Display / SF Pro Text / Inter), frosted glass headers, hairline borders, tabular numerals, and soft ambient elevation across the entire app.",
       "Added a configurable Christian Festive Seasons engine (Christmas through Dec 31, New Year, Easter, Pentecost, and Harvest and Thanksgiving) managed under Settings -> Theme Colors, with Auto-by-Date and Manual Override modes, customizable dates and greetings, and seasonal styling on Login and the app shell.",

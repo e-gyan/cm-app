@@ -347,6 +347,21 @@ const App: React.FC = () => {
   useEffect(() => {
     applyFestiveCssVariables(activeFestiveTheme);
   }, [activeFestiveTheme]);
+
+  // Keep custom uploaded app logo synchronized across devices and AppLogoSlot instances
+  useEffect(() => {
+    try {
+      const cloudLogo = data.settings?.customAppLogoUrl;
+      if (cloudLogo) {
+        localStorage.setItem("cm_app_custom_logo", cloudLogo);
+      } else if (data.settings && "customAppLogoUrl" in data.settings) {
+        localStorage.removeItem("cm_app_custom_logo");
+      }
+      window.dispatchEvent(new Event("appLogoUpdated"));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [data.settings?.customAppLogoUrl]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [liveAlertToast, setLiveAlertToast] = useState<{

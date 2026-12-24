@@ -6,6 +6,7 @@ import { updateTargets } from "../services/storageService";
 import { isSundayAttendance, isBirthdayThisWeek, extractBirthMonthDay } from "../lib/dateUtils";
 import { ModalPortal } from "./ModalPortal";
 import { PastoralMessageDrafterModal } from "./PastoralMessageDrafterModal";
+import { HumanIntelligenceDashboardSection } from "./HumanIntelligenceHubCards";
 import {
   computeRetentionRadarAlerts,
   RetentionRiskAlert,
@@ -1015,6 +1016,15 @@ const AdminDashboard: React.FC<{
         activeBranchId={activeBranchId}
         currentUser={currentUser}
       />
+
+      {currentUser && (
+        <HumanIntelligenceDashboardSection
+          data={data}
+          activeChurch="CM"
+          activeBranchId={activeBranchId}
+          currentUser={currentUser}
+        />
+      )}
 
       {totalPop === 0 && totalAvg === 0 && (
         <motion.div
@@ -2172,6 +2182,13 @@ const ChurchDashboard: React.FC<{
         />
 
         <EarlyWarningRadarCard
+          data={data}
+          activeChurch={activeChurch}
+          activeBranchId={activeBranchId}
+          currentUser={currentUser}
+        />
+
+        <HumanIntelligenceDashboardSection
           data={data}
           activeChurch={activeChurch}
           activeBranchId={activeBranchId}

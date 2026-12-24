@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { AppData, Member, AppSettings, RoleCategoryConfig, ChurchUnitConfig, StatusAutomationConfig, ShareableComponentLink } from "../types";
 import {
   updateSettings,
@@ -22,6 +22,9 @@ import { APP_VERSION, APP_RELEASE_NAME } from "../version";
 import { ChangelogModal } from "./ChangelogModal";
 import { ShepherdAllocationManager } from "./ShepherdAllocationManager";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
+import { CertificateDesignerPanel } from "./CertificateDesignerPanel";
+import { AppLogoSlot } from "./AppLogoSlot";
+import { getEffectiveHumanIntelligenceConfig } from "../services/humanIntelligenceService";
 import {
   Settings as SettingsIcon,
   Cloud,
@@ -69,6 +72,9 @@ import {
   Smartphone,
   Link2,
   Copy,
+  Award,
+  Upload,
+  Heart,
 } from "lucide-react";
 import { themeColorPalettes, applyTheme } from "../lib/theme";
 import {
@@ -239,14 +245,28 @@ const Settings: React.FC<SettingsProps> = ({
   const [linkAutoFocusSunday, setLinkAutoFocusSunday] = useState<boolean>(true);
   const [linkStrictComponentOnly, setLinkStrictComponentOnly] = useState<boolean>(true);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [logoFitMode, setLogoFitMode] = useState<"FIT" | "FILL">("FIT");
+  const [logoUploadFeedback, setLogoUploadFeedback] = useState<string | null>(null);
+  const appLogoInputRef = useRef<HTMLInputElement | null>(null);
+
   const [activeComponentSection, setActiveComponentSection] = useState<
-    "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES" | "ALL"
+    | "ATTENDANCE"
+    | "STATUS_RULES"
+    | "HUMAN_INTEL"
+    | "CERT_STUDIO"
+    | "DIRECT_LINKS"
+    | "DRIVE_ARCHIVE"
+    | "NOTIFICATIONS"
+    | "ROLE_CATEGORIES"
+    | "ALL"
   >(() => {
     try {
       const saved = sessionStorage.getItem("cm_settings_component_section");
       if (
         saved === "ATTENDANCE" ||
         saved === "STATUS_RULES" ||
+        saved === "HUMAN_INTEL" ||
+        saved === "CERT_STUDIO" ||
         saved === "DIRECT_LINKS" ||
         saved === "DRIVE_ARCHIVE" ||
         saved === "NOTIFICATIONS" ||
@@ -260,7 +280,16 @@ const Settings: React.FC<SettingsProps> = ({
   });
 
   const handleSelectComponentSection = (
-    sec: "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES" | "ALL",
+    sec:
+      | "ATTENDANCE"
+      | "STATUS_RULES"
+      | "HUMAN_INTEL"
+      | "CERT_STUDIO"
+      | "DIRECT_LINKS"
+      | "DRIVE_ARCHIVE"
+      | "NOTIFICATIONS"
+      | "ROLE_CATEGORIES"
+      | "ALL",
   ) => {
     setActiveComponentSection(sec);
     try {
@@ -657,16 +686,35 @@ const Settings: React.FC<SettingsProps> = ({
     };
 
     const showCompSec = (
-      sec: "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES",
+      sec:
+        | "ATTENDANCE"
+        | "STATUS_RULES"
+        | "HUMAN_INTEL"
+        | "CERT_STUDIO"
+        | "DIRECT_LINKS"
+        | "DRIVE_ARCHIVE"
+        | "NOTIFICATIONS"
+        | "ROLE_CATEGORIES",
     ) => activeComponentSection === "ALL" || activeComponentSection === sec;
 
     const componentSections: Array<{
-      id: "ATTENDANCE" | "STATUS_RULES" | "DIRECT_LINKS" | "DRIVE_ARCHIVE" | "NOTIFICATIONS" | "ROLE_CATEGORIES" | "ALL";
+      id:
+        | "ATTENDANCE"
+        | "STATUS_RULES"
+        | "HUMAN_INTEL"
+        | "CERT_STUDIO"
+        | "DIRECT_LINKS"
+        | "DRIVE_ARCHIVE"
+        | "NOTIFICATIONS"
+        | "ROLE_CATEGORIES"
+        | "ALL";
       label: string;
       icon: React.ElementType;
     }> = [
       { id: "ATTENDANCE", label: "Attendance Rules", icon: CalendarCheck },
       { id: "STATUS_RULES", label: "Status Automation", icon: Activity },
+      { id: "HUMAN_INTEL", label: "Human Intelligence", icon: Heart },
+      { id: "CERT_STUDIO", label: "Certificate Studio", icon: Award },
       { id: "DIRECT_LINKS", label: "Direct Links", icon: Link2 },
       { id: "DRIVE_ARCHIVE", label: "Drive Archive", icon: Cloud },
       { id: "NOTIFICATIONS", label: "Notifications", icon: Bell },
@@ -1553,6 +1601,437 @@ const Settings: React.FC<SettingsProps> = ({
             </div>
           );
         })()}
+
+        {/* Human Intelligence 2027 Context Configurator */}
+        {showCompSec("HUMAN_INTEL") && (() => {
+          const hiCfg = getEffectiveHumanIntelligenceConfig(localSettings);
+          const churchUnits = getEffectiveChurchConfigs(localSettings);
+          const updateHi = (patch: Partial<typeof hiCfg>) => {
+            applyComponentSetting({
+              humanIntelligence: {
+                ...hiCfg,
+                ...patch,
+              },
+            });
+          };
+
+          const togglePickupChurch = (code: string) => {
+            const cur = hiCfg.sundayOps.pickupPassChurches || [];
+            const next = cur.includes(code)
+              ? cur.filter((c) => c !== code)
+              : [...cur, code];
+            updateHi({
+              sundayOps: { ...hiCfg.sundayOps, pickupPassChurches: next },
+            });
+          };
+
+          return (
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-6 border-b border-slate-100 bg-slate-50/70 flex items-start gap-3">
+                <div className="p-2.5 rounded-2xl bg-indigo-100 text-indigo-700 shrink-0">
+                  <Heart size={18} />
+                </div>
+                <div>
+                  <h4 className="font-extrabold text-sm sm:text-base text-slate-900">
+                    Human-Intelligent Ministry Suite (2027)
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Tailor pastoral care briefs, shepherd well-being thresholds, child safety pickup passes, family snapshots, and leadership foresight to your church context.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-6 space-y-5">
+                {/* 1. Empathetic Pastoral Care */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-700">
+                    1. Empathetic Pastoral Care
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.pastoralCare.enableSundayBrief}
+                        onChange={(e) =>
+                          updateHi({
+                            pastoralCare: { ...hiCfg.pastoralCare, enableSundayBrief: e.target.checked },
+                          })
+                        }
+                        className="mt-0.5 rounded text-indigo-600"
+                      />
+                      <div className="text-xs">
+                        <div className="font-bold text-slate-900">Sunday Morning Shepherd Brief</div>
+                        <div className="text-slate-500">Shows birthdays, vacation returns, First Timers, and missed check-ins.</div>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.pastoralCare.enableJourneyTimeline}
+                        onChange={(e) =>
+                          updateHi({
+                            pastoralCare: { ...hiCfg.pastoralCare, enableJourneyTimeline: e.target.checked },
+                          })
+                        }
+                        className="mt-0.5 rounded text-indigo-600"
+                      />
+                      <div className="text-xs">
+                        <div className="font-bold text-slate-900">Whole-Child Spiritual Journey Timeline</div>
+                        <div className="text-slate-500">Unified story of visits, promotions, prayers, vacations, and awards.</div>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Shepherd Brief Heading
+                      </label>
+                      <input
+                        type="text"
+                        value={hiCfg.pastoralCare.briefGreetingTitle}
+                        onChange={(e) =>
+                          updateHi({
+                            pastoralCare: { ...hiCfg.pastoralCare, briefGreetingTitle: e.target.value },
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Max Children / Shepherd
+                      </label>
+                      <input
+                        type="number"
+                        min={3}
+                        max={40}
+                        value={hiCfg.pastoralCare.maxChildrenPerShepherd}
+                        onChange={(e) =>
+                          updateHi({
+                            pastoralCare: {
+                              ...hiCfg.pastoralCare,
+                              maxChildrenPerShepherd: Math.max(3, Number(e.target.value) || 12),
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Shepherd Care Check-In (Missed)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={hiCfg.pastoralCare.shepherdMissedAlertCount}
+                        onChange={(e) =>
+                          updateHi({
+                            pastoralCare: {
+                              ...hiCfg.pastoralCare,
+                              shepherdMissedAlertCount: Math.max(1, Number(e.target.value) || 3),
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hiCfg.pastoralCare.enableBurnoutGuard}
+                      onChange={(e) =>
+                        updateHi({
+                          pastoralCare: { ...hiCfg.pastoralCare, enableBurnoutGuard: e.target.checked },
+                        })
+                      }
+                      className="rounded text-indigo-600"
+                    />
+                    <span>Enable Shepherd Well-Being and Supportive Load Guard for Coordinators</span>
+                  </label>
+                </div>
+
+                {/* 2. Zero-Friction Sunday Operations */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                    2. Zero-Friction Sunday Operations and Child Safety
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.sundayOps.enablePickupPass}
+                        onChange={(e) =>
+                          updateHi({
+                            sundayOps: { ...hiCfg.sundayOps, enablePickupPass: e.target.checked },
+                          })
+                        }
+                        className="mt-0.5 rounded text-emerald-600"
+                      />
+                      <div className="text-xs">
+                        <div className="font-bold text-slate-900">Secure Parent Pick-Up Pass Code</div>
+                        <div className="text-slate-500">Generates a daily Sunday security code for authorized child pickup.</div>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.sundayOps.enableVoiceCheckIn}
+                        onChange={(e) =>
+                          updateHi({
+                            sundayOps: { ...hiCfg.sundayOps, enableVoiceCheckIn: e.target.checked },
+                          })
+                        }
+                        className="mt-0.5 rounded text-emerald-600"
+                      />
+                      <div className="text-xs">
+                        <div className="font-bold text-slate-900">Voice Dictation in Quick Paste Check-In</div>
+                        <div className="text-slate-500">Allows shepherds to speak attendance names hands-free on mobile.</div>
+                      </div>
+                    </label>
+                  </div>
+
+                  {hiCfg.sundayOps.enablePickupPass && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-[11px] font-bold text-slate-600">
+                        Churches Using Pick-Up Pass:
+                      </span>
+                      {churchUnits.map((u) => {
+                        const active = hiCfg.sundayOps.pickupPassChurches.includes(u.code);
+                        return (
+                          <button
+                            key={u.code}
+                            type="button"
+                            onClick={() => togglePickupChurch(u.code)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                              active
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300"
+                            }`}
+                          >
+                            {u.name} ({u.code})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Family Connection and Warm Transitions */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3.5">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-purple-700">
+                    3. Family Connection, Photo Consent, and Warm Transitions
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    <label className="flex items-start gap-2 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.familyAndTransitions.enableParentSnapshot}
+                        onChange={(e) =>
+                          updateHi({
+                            familyAndTransitions: {
+                              ...hiCfg.familyAndTransitions,
+                              enableParentSnapshot: e.target.checked,
+                            },
+                          })
+                        }
+                        className="mt-0.5 rounded text-purple-600"
+                      />
+                      <div>
+                        <div className="font-bold text-slate-900">Weekly Parent Snapshot</div>
+                        <div className="text-slate-500">One-tap WhatsApp summary for parents.</div>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.familyAndTransitions.enableTransitionHandoff}
+                        onChange={(e) =>
+                          updateHi({
+                            familyAndTransitions: {
+                              ...hiCfg.familyAndTransitions,
+                              enableTransitionHandoff: e.target.checked,
+                            },
+                          })
+                        }
+                        className="mt-0.5 rounded text-purple-600"
+                      />
+                      <div>
+                        <div className="font-bold text-slate-900">Warm Transition Handoff</div>
+                        <div className="text-slate-500">Structured card for UJ → Teens graduates.</div>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.familyAndTransitions.requirePhotoConsent}
+                        onChange={(e) =>
+                          updateHi({
+                            familyAndTransitions: {
+                              ...hiCfg.familyAndTransitions,
+                              requirePhotoConsent: e.target.checked,
+                            },
+                          })
+                        }
+                        className="mt-0.5 rounded text-purple-600"
+                      />
+                      <div>
+                        <div className="font-bold text-slate-900">Parent Photo Consent Notice</div>
+                        <div className="text-slate-500">Highlight consent status before photo capture.</div>
+                      </div>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        This Week's Lesson Theme (Parent Snapshot)
+                      </label>
+                      <input
+                        type="text"
+                        value={hiCfg.familyAndTransitions.weeklyLessonTheme}
+                        onChange={(e) =>
+                          updateHi({
+                            familyAndTransitions: {
+                              ...hiCfg.familyAndTransitions,
+                              weeklyLessonTheme: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Weekly Memory Verse
+                      </label>
+                      <input
+                        type="text"
+                        value={hiCfg.familyAndTransitions.weeklyMemoryVerse}
+                        onChange={(e) =>
+                          updateHi({
+                            familyAndTransitions: {
+                              ...hiCfg.familyAndTransitions,
+                              weeklyMemoryVerse: e.target.value,
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Leadership Foresight */}
+                <div className="p-4 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-amber-700">
+                    4. Leadership Foresight (Ask CMD and Year-Over-Year Funnel)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+                    <label className="flex items-start gap-2 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.leadershipForesight.enableAskCmd}
+                        onChange={(e) =>
+                          updateHi({
+                            leadershipForesight: {
+                              ...hiCfg.leadershipForesight,
+                              enableAskCmd: e.target.checked,
+                            },
+                          })
+                        }
+                        className="mt-0.5 rounded text-amber-600"
+                      />
+                      <div>
+                        <div className="font-bold text-slate-900">Ask CMD Search</div>
+                        <div className="text-slate-500">Zero-PII natural-language answers.</div>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start gap-2 p-3 rounded-xl bg-white border border-slate-200 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={hiCfg.leadershipForesight.enableYoyFunnel}
+                        onChange={(e) =>
+                          updateHi({
+                            leadershipForesight: {
+                              ...hiCfg.leadershipForesight,
+                              enableYoyFunnel: e.target.checked,
+                            },
+                          })
+                        }
+                        className="mt-0.5 rounded text-amber-600"
+                      />
+                      <div>
+                        <div className="font-bold text-slate-900">YoY Discipleship Funnel</div>
+                        <div className="text-slate-500">Multi-year growth benchmarking.</div>
+                      </div>
+                    </label>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Base Year</label>
+                      <input
+                        type="number"
+                        min={2020}
+                        max={2035}
+                        value={hiCfg.leadershipForesight.compareBaseYear}
+                        onChange={(e) =>
+                          updateHi({
+                            leadershipForesight: {
+                              ...hiCfg.leadershipForesight,
+                              compareBaseYear: Number(e.target.value) || new Date().getFullYear() - 1,
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Target Year</label>
+                      <input
+                        type="number"
+                        min={2020}
+                        max={2035}
+                        value={hiCfg.leadershipForesight.compareTargetYear}
+                        onChange={(e) =>
+                          updateHi({
+                            leadershipForesight: {
+                              ...hiCfg.leadershipForesight,
+                              compareTargetYear: Number(e.target.value) || new Date().getFullYear(),
+                            },
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-800"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Dynamic Certificate Designer Studio */}
+        {showCompSec("CERT_STUDIO") && (
+          <CertificateDesignerPanel
+            settings={localSettings}
+            sampleBranchName={
+              localSettings.organization?.zones?.[0]?.branches?.[0]?.name || "Your Branch Name"
+            }
+            onSaveDesign={(nextDesign) => {
+              applyComponentSetting({ certificateDesign: nextDesign });
+            }}
+          />
+        )}
 
         {/* Church Direct Access Links (Constant Shareable Component URLs) */}
         {showCompSec("DIRECT_LINKS") && (() => {
@@ -3805,6 +4284,201 @@ const Settings: React.FC<SettingsProps> = ({
           {/* THEME TAB */}
           {activeTab === "THEME"&& (
             <div className="space-y-6">
+              {/* BRAND IDENTITY AND GUIDED APP LOGO REPLACER */}
+              {(() => {
+                const handleReplaceAppLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > 4 * 1024 * 1024) {
+                    setLogoUploadFeedback("File is larger than 4 MB. Please pick a smaller PNG, SVG, or WebP logo.");
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = (evt) => {
+                    const raw = evt.target?.result as string;
+                    if (!raw) return;
+                    const img = new Image();
+                    img.onload = () => {
+                      const nw = img.naturalWidth || 512;
+                      const nh = img.naturalHeight || 512;
+                      const minSide = Math.min(nw, nh);
+                      const ratio = nw / Math.max(1, nh);
+                      const notes: string[] = [`Detected ${nw} × ${nh} px.`];
+                      if (minSide < 192) {
+                        notes.push("Tip: Use at least 192 × 192 px (512 × 512 px ideal) for sharpest icons.");
+                      }
+                      if (ratio > 1.35 || ratio < 0.74) {
+                        notes.push("Auto-centered cleanly inside a 512 × 512 square frame.");
+                      }
+
+                      // Optimize to crisp 512x512 square PNG with transparent background
+                      const target = 512;
+                      const canvas = document.createElement("canvas");
+                      canvas.width = target;
+                      canvas.height = target;
+                      const ctx = canvas.getContext("2d");
+                      if (!ctx) return;
+                      ctx.clearRect(0, 0, target, target);
+
+                      if (logoFitMode === "FILL") {
+                        const scale = Math.max(target / nw, target / nh);
+                        const dw = nw * scale;
+                        const dh = nh * scale;
+                        ctx.drawImage(img, (target - dw) / 2, (target - dh) / 2, dw, dh);
+                      } else {
+                        const pad = 24;
+                        const avail = target - pad * 2;
+                        const scale = Math.min(avail / nw, avail / nh);
+                        const dw = nw * scale;
+                        const dh = nh * scale;
+                        ctx.drawImage(img, (target - dw) / 2, (target - dh) / 2, dw, dh);
+                      }
+
+                      const finalDataUrl = canvas.toDataURL("image/png");
+                      try {
+                        localStorage.setItem("cm_app_custom_logo", finalDataUrl);
+                        window.dispatchEvent(new Event("appLogoUpdated"));
+                      } catch {}
+                      applyComponentSetting({ customAppLogoUrl: finalDataUrl });
+                      setLogoUploadFeedback(`App logo updated (${notes.join(" ")})`);
+                    };
+                    img.src = raw;
+                  };
+                  reader.readAsDataURL(file);
+                  e.target.value = "";
+                };
+
+                const handleSetPresetLogo = (url: string | undefined, msg: string) => {
+                  try {
+                    if (url) {
+                      localStorage.setItem("cm_app_custom_logo", url);
+                    } else {
+                      localStorage.removeItem("cm_app_custom_logo");
+                    }
+                    window.dispatchEvent(new Event("appLogoUpdated"));
+                  } catch {}
+                  applyComponentSetting({ customAppLogoUrl: url || "" });
+                  setLogoUploadFeedback(msg);
+                };
+
+                return (
+                  <div className="p-5 rounded-3xl bg-slate-50/80 border border-slate-200/80 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                          <Upload size={18} className="text-indigo-600" />
+                          Brand Identity and App Logo
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Replace the application logo across Login, Sidebar, Mobile Header, and Direct Links.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => appLogoInputRef.current?.click()}
+                          className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs"
+                        >
+                          <Upload size={13} />
+                          <span>Upload Logo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSetPresetLogo("/love-economy-logo.png", "Applied Love Economy Church logo.")
+                          }
+                          className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold"
+                        >
+                          Love Economy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSetPresetLogo(undefined, "Restored default minimalist CMD emblem.")
+                          }
+                          className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold"
+                        >
+                          Reset Default
+                        </button>
+                        <input
+                          ref={appLogoInputRef}
+                          type="file"
+                          accept="image/png,image/svg+xml,image/webp,image/jpeg"
+                          onChange={handleReplaceAppLogo}
+                          className="hidden"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                      {/* Multi-Size Live Preview */}
+                      <div className="md:col-span-5 flex items-center justify-around gap-3 p-4 rounded-2xl bg-white border border-slate-200">
+                        <div className="text-center space-y-1">
+                          <div className="mx-auto flex justify-center">
+                            <AppLogoSlot size={60} logoUrl={localSettings.customAppLogoUrl || undefined} />
+                          </div>
+                          <div className="text-[10px] font-bold text-slate-500">Login (64px)</div>
+                        </div>
+                        <div className="text-center space-y-1">
+                          <div className="mx-auto flex justify-center">
+                            <AppLogoSlot size={40} logoUrl={localSettings.customAppLogoUrl || undefined} />
+                          </div>
+                          <div className="text-[10px] font-bold text-slate-500">Sidebar (40px)</div>
+                        </div>
+                        <div className="text-center space-y-1">
+                          <div className="mx-auto flex justify-center">
+                            <AppLogoSlot size={24} logoUrl={localSettings.customAppLogoUrl || undefined} />
+                          </div>
+                          <div className="text-[10px] font-bold text-slate-500">Compact (24px)</div>
+                        </div>
+                      </div>
+
+                      {/* Guided Size & Fit Instructions */}
+                      <div className="md:col-span-7 p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200/70 space-y-2.5 text-xs">
+                        <div className="font-extrabold text-indigo-950">
+                          Recommended Logo Sizing Guide
+                        </div>
+                        <ul className="space-y-1 text-indigo-900/90 text-[11px] leading-snug">
+                          <li>• <strong>Ideal Dimensions:</strong> 512 × 512 px square (minimum 192 × 192 px).</li>
+                          <li>• <strong>Format:</strong> Transparent PNG, SVG, or WebP (under 500 KB).</li>
+                          <li>• <strong>Auto-Optimization:</strong> Uploaded logos are automatically resized to 512 × 512 px for crisp display on Retina screens.</li>
+                        </ul>
+                        <div className="flex items-center gap-2 pt-1">
+                          <span className="text-[11px] font-bold text-indigo-900">Framing:</span>
+                          <button
+                            type="button"
+                            onClick={() => setLogoFitMode("FIT")}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                              logoFitMode === "FIT"
+                                ? "bg-indigo-600 text-white border-indigo-600"
+                                : "bg-white text-indigo-800 border-indigo-200"
+                            }`}
+                          >
+                            Fit Full Logo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLogoFitMode("FILL")}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                              logoFitMode === "FILL"
+                                ? "bg-indigo-600 text-white border-indigo-600"
+                                : "bg-white text-indigo-800 border-indigo-200"
+                            }`}
+                          >
+                            Fill Square
+                          </button>
+                        </div>
+                        {logoUploadFeedback && (
+                          <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-xl">
+                            {logoUploadFeedback}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="flex justify-between items-center">
                 <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2">
                   <Palette size={20} className="text-indigo-600" /> Theme Colors

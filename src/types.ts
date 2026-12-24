@@ -130,6 +130,9 @@ export interface Member {
   originalPhotoUrl?: string;
   drivePhotoFileId?: string;
   drivePhotoSyncedAt?: string;
+  photoConsent?: boolean;
+  safetyCareNote?: string;
+  pastoralCareNote?: string;
 }
 
 export interface Notification {
@@ -313,6 +316,89 @@ export interface FestiveSeasonScheduleItem {
   customGreeting?: string;
 }
 
+export type CertificateBorderTheme =
+  | "FESTIVE_CHRISTMAS"
+  | "ROYAL_GOLD"
+  | "APPLE_MINIMAL"
+  | "CLASSIC_INDIGO"
+  | "EASTER_DAWN"
+  | "HARVEST_GOLD";
+
+export type CertificateElementKey =
+  | "FESTIVE_RIBBON"
+  | "LOGO"
+  | "BRANCH_HEADER"
+  | "CHURCH_UNIT"
+  | "TITLE"
+  | "PRESENTED_SUBTITLE"
+  | "RECIPIENT_NAME"
+  | "AWARD_BADGE"
+  | "CITATION"
+  | "SCRIPTURE_VERSE"
+  | "SIGNATURES";
+
+export interface CertificateTemplateConfig {
+  borderTheme: CertificateBorderTheme;
+  orientation: "landscape" | "portrait";
+  backgroundTone: "WARM_IVORY" | "PURE_WHITE" | "SOFT_SLATE";
+  primaryColor: string;
+  accentColor: string;
+  logoUrl: string;
+  logoMaxHeightPx: number;
+  ribbonText: string;
+  branchHeaderOverride?: string;
+  headingText: string;
+  presentedSubtitle: string;
+  scriptureVerse: string;
+  showDateStamp: boolean;
+  dateStampText?: string;
+  showLeadershipSignature: boolean;
+  showShepherdSignature: boolean;
+  elementOrder: CertificateElementKey[];
+  visibleElements: Record<CertificateElementKey, boolean>;
+}
+
+export interface CertificateDesignSettings {
+  defaultTemplate: CertificateTemplateConfig;
+  categoryOverrides?: Record<string, Partial<CertificateTemplateConfig>>;
+}
+
+export interface HumanIntelligenceConfig {
+  pastoralCare: {
+    enableSundayBrief: boolean;
+    briefGreetingTitle: string;
+    showBirthdaysInBrief: boolean;
+    showReturningFromVacation: boolean;
+    showFirstTimersExpected: boolean;
+    showMissedCheckIns: boolean;
+    enableJourneyTimeline: boolean;
+    enableBurnoutGuard: boolean;
+    maxChildrenPerShepherd: number;
+    maxHighRiskPerShepherd: number;
+    shepherdMissedAlertCount: number;
+  };
+  sundayOps: {
+    enablePickupPass: boolean;
+    pickupPassChurches: string[];
+    pickupCodePrefix: string;
+    enableVoiceCheckIn: boolean;
+  };
+  familyAndTransitions: {
+    enableParentSnapshot: boolean;
+    weeklyLessonTheme: string;
+    weeklyMemoryVerse: string;
+    weeklyParentNote: string;
+    enableTransitionHandoff: boolean;
+    requirePhotoConsent: boolean;
+  };
+  leadershipForesight: {
+    enableAskCmd: boolean;
+    enableYoyFunnel: boolean;
+    compareBaseYear: number;
+    compareTargetYear: number;
+  };
+}
+
 export interface FestiveSeasonConfig {
   enabled: boolean;
   mode: "AUTO" | "MANUAL";
@@ -363,6 +449,9 @@ export interface AppSettings {
   shareLinks?: ShareableComponentLink[];
   yearEndAwards?: Record<string, YearlyChurchAwardsPlan>;
   festiveTheme?: FestiveSeasonConfig;
+  customAppLogoUrl?: string;
+  certificateDesign?: CertificateDesignSettings;
+  humanIntelligence?: HumanIntelligenceConfig;
 }
 
 export interface AttendanceRecord {

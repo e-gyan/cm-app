@@ -1,7 +1,7 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.21.0-indigo.svg)](src/version.ts)
-[![Release](https://img.shields.io/badge/release-Apple%20HIG%20UI%20%2B%20Festive%20Seasons-emerald.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.22.0-indigo.svg)](src/version.ts)
+[![Release](https://img.shields.io/badge/release-Human--Intelligent%20Care%20%2B%20Dynamic%20Certificates-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
 
@@ -21,7 +21,9 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **AI Processing**: Background Web Worker (`src/workers/cutoutWorker.ts`) for `@imgly/background-removal` portrait isolation, Google GenAI (`@google/genai`) for executive insights and Zero-PII pastoral message template variations (`/api/draft-pastoral-message`), and an offline-capable Early-Warning Retention Radar (`src/services/retentionRadarService.ts`) across Dashboard and Outreach Hub.
 - **Progressive Web App (PWA)**: Installable on Android and iOS via `public/manifest.json` and `public/sw.js` with minimalist sanctuary emblem icons, mobile-fitted foreground, background, and offline notification alerts via Service Worker, safe-area in-app banners, and haptic feedback.
 - **Church Direct Access Links**: Admins can configure constant per-church URLs (`/?link=<slug>`) in Settings (under the tabbed **Components and Attendance** switcher) with Branch/Zone/All Branches scope, granular subcomponent selection, and a default strict component-only mode that displays only the chosen component and subcomponents regardless of user rights.
-- **Guided Year-End Awards Studio**: Located under **Reports → Year-End Awards** (`src/components/YearEndAwardsStudio.tsx` and `src/services/awardsEngine.ts`), combining data-guided annual rankings (vacation-adjusted Attendance Faithfulness, Punctuality, Most Improved, Newcomer of the Year, Faithful Household, and Graduating Transition Honor) with editable categories, **Yet to Award** vs. **Awarded** filtering, Firestore persistence, MC script copy, CSV export, and customizable printable certificates (Christmas Joy festive holly/gold border or Classic border, Love Economy Church or uploaded custom logo, exact branch name, Leadership signatory picker, and Assigned Shepherd name).
+- **Guided Year-End Awards and Dynamic Certificate Studio**: Located under **Reports → Year-End Awards** (`src/components/YearEndAwardsStudio.tsx`, `src/services/awardsEngine.ts`, `src/services/certificateRenderer.ts`, `src/components/CertificateDesignerPanel.tsx`) and **Settings → Components and Attendance → Certificate Studio**, combining data-guided annual rankings, editable categories, **Yet to Award** vs. **Awarded** filtering, Firestore persistence, MC script copy, CSV export, and a per-category Dynamic Certificate Designer (6 border themes, reorderable and toggleable elements, orientation, paper tone, colors, logo scaling, scripture verse, and live preview).
+- **2027 Human-Intelligent Ministry Care (`src/services/humanIntelligenceService.ts`, `src/components/HumanIntelligenceHubCards.tsx`)**: Context-configurable under **Settings → Components and Attendance → Human Intelligence**, providing a Sunday Morning Shepherd Brief, Whole-Child Spiritual Journey Timeline with private safeguarding and pastoral notes, Shepherd Care and Burnout Guard, Secure Parent Pick-Up Pass codes, Smart Paste Voice Dictation, Weekly Parent Snapshot sharing, Warm Transition Handoff Cards, an Ask CMD zero-PII natural-language copilot, and a Year-Over-Year Discipleship Funnel.
+- **Guided App Logo Replacer (`src/components/AppLogoSlot.tsx`)**: Managed under **Settings → Theme Colors** with 512×512 sizing guidance, automatic Fit/Fill square optimization, presets, and live propagation across Login, Sidebar, Mobile Header, and Direct Access Links.
 
 ```text
 ├── public/

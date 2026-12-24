@@ -37,6 +37,8 @@ import {
   Phone,
   MapPin,
   ClipboardCheck,
+  Mic,
+  ShieldCheck,
 } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -50,6 +52,10 @@ import {
 import { sanitizeInput, determineGenderByName } from "../services/securityService";
 import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName, isAdminAccount, isTrueAdminLogin } from "../lib/teacherDivision";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
+import {
+  getEffectiveHumanIntelligenceConfig,
+  generateDailyPickupCode,
+} from "../services/humanIntelligenceService";
 import { MemberAvatar } from "./MemberAvatar";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
@@ -155,6 +161,45 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
   // Smart Paste Attendance Pop Feature State
   const [isSmartPasteOpen, setIsSmartPasteOpen] = useState(false);
   const [smartPasteRawText, setSmartPasteRawText] = useState("");
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [copiedPickupId, setCopiedPickupId] = useState<string | null>(null);
+
+  const hiSundayOps = useMemo(
+    () => getEffectiveHumanIntelligenceConfig(data.settings).sundayOps,
+    [data.settings],
+  );
+
+  const handleVoiceDictatePaste = () => {
+    const SpeechRec =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert("Voice dictation is not supported in this browser. You can still type or paste names directly.");
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setIsVoiceListening(true);
+      rec.onresult = (event: any) => {
+        const transcript: string = event?.results?.[0]?.[0]?.transcript || "";
+        if (transcript.trim()) {
+          const lines = transcript
+            .split(/,|\band\b/i)
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+            .join("\n");
+          setSmartPasteRawText((prev) => (prev.trim() ? `${prev.trim()}\n${lines}` : lines));
+        }
+      };
+      rec.onerror = () => setIsVoiceListening(false);
+      rec.onend = () => setIsVoiceListening(false);
+      rec.start();
+    } catch {
+      setIsVoiceListening(false);
+    }
+  };
   const [smartPasteStep, setSmartPasteStep] = useState<"INPUT" | "REVIEW">("INPUT");
   const [smartPasteItems, setSmartPasteItems] = useState<
     {
@@ -2643,9 +2688,26 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
 
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                      <label className="block text-xs font-bold text-slate-700">
-                        Paste Structured Attendance List
-                      </label>
+                      <div className="flex items-center gap-2">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Paste Structured Attendance List
+                        </label>
+                        {hiSundayOps.enableVoiceCheckIn && (
+                          <button
+                            type="button"
+                            onClick={handleVoiceDictatePaste}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all inline-flex items-center gap-1 ${
+                              isVoiceListening
+                                ? "bg-rose-600 text-white border-rose-600 animate-pulse"
+                                : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                            }`}
+                            title="Speak names aloud to fill the attendance list"
+                          >
+                            <Mic size={12} />
+                            <span>{isVoiceListening ? "Listening..." : "Dictate"}</span>
+                          </button>
+                        )}
+                      </div>
                       {/* Fun 1-Tap Quick Heading Tags */}
                       <div className="flex flex-wrap items-center gap-1">
                         {[
@@ -3409,6 +3471,43 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                           )}
                         </div>
                       )}
+                      {/* Secure Parent Pick-Up Pass Code for configured churches (e.g. I, K) */}
+                      {isPresent &&
+                        attendanceMode === "MEMBERS" &&
+                        hiSundayOps.enablePickupPass &&
+                        hiSundayOps.pickupPassChurches.includes(member.assignedChurch || "") && (() => {
+                          const code = generateDailyPickupCode(
+                            member.id,
+                            selectedDate,
+                            member.assignedChurch,
+                            hiSundayOps.pickupCodePrefix,
+                          );
+                          const isCopied = copiedPickupId === member.id;
+                          return (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigator.clipboard
+                                  ?.writeText(
+                                    `Child Pick-Up Pass (${selectedDate}) — ${member.name}: ${code}`,
+                                  )
+                                  .catch(() => {});
+                                setCopiedPickupId(member.id);
+                                setTimeout(() => setCopiedPickupId(null), 2000);
+                              }}
+                              title="Tap to copy Sunday Pick-Up Security Code for parent"
+                              className={`mt-1 ml-1 inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded border transition-colors ${
+                                isCopied
+                                  ? "bg-emerald-600 text-white border-emerald-600"
+                                  : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                              }`}
+                            >
+                              <ShieldCheck size={10} />
+                              <span>{isCopied ? "Copied Pass" : `Pass: ${code}`}</span>
+                            </button>
+                          );
+                        })()}
                     </div>
                   </div>
                   <div
