@@ -7,6 +7,7 @@ import { isSundayAttendance, isBirthdayThisWeek, extractBirthMonthDay } from "..
 import { ModalPortal } from "./ModalPortal";
 import { PastoralMessageDrafterModal } from "./PastoralMessageDrafterModal";
 import { HumanIntelligenceDashboardSection } from "./HumanIntelligenceHubCards";
+import { SmoothNumberInput } from "./SmoothInputs";
 import {
   computeRetentionRadarAlerts,
   RetentionRiskAlert,
@@ -1193,14 +1194,16 @@ const AdminDashboard: React.FC<{
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
                       {c} Target
                     </label>
-                    <input
-                      type="number"
+                    <SmoothNumberInput
+                      min={0}
+                      max={10000}
+                      fallback={0}
                       className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
-                      value={editTargets[c] || 0}
-                      onChange={(e) =>
+                      value={editTargets[c] ?? 0}
+                      onChange={(val) =>
                         setEditTargets({
                           ...editTargets,
-                          [c]: parseInt(e.target.value) || 0,
+                          [c]: val,
                         })
                       }
                     />

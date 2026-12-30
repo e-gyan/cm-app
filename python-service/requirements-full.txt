@@ -1,0 +1,7 @@
+# Optional heavy ML / PDF dependencies (install in Docker or Linux Render worker when needed)
+# Includes server-side portrait background removal and server-side PDF rendering.
+-r requirements.txt
+pillow>=10.4.0,<12.0.0
+rembg>=2.0.59,<3.0.0
+onnxruntime>=1.19.0,<2.0.0
+weasyprint>=62.3,<64.0

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { ModalPortal } from "./ModalPortal";
+import { tryPythonPortraitCutout } from "../services/pythonBridgeClient";
 import {
   X,
   Camera,
@@ -570,44 +571,68 @@ export const PhotoStudioModal: React.FC<PhotoStudioModalProps> = ({
           }
           oCtx.drawImage(img, 0, 0, offscreen.width, offscreen.height);
 
-          offscreen.toBlob(async (blob) => {
-            if (!blob || jobId !== activeJobIdRef.current) {
-              if (jobId === activeJobIdRef.current) setIsAiProcessing(false);
-              return;
-            }
-
-            // Route to dedicated Web Worker if available (100% off-thread execution)
-            if (workerRef.current) {
-              workerRef.current.postMessage({ id: jobId, imageBlob: blob });
-            } else {
-              // Main thread fallback only if Web Worker failed to initialize
-              try {
-                const { removeBackground: imglyRemoveBg } = await import(
-                  "@imgly/background-removal"
-                );
-                const resultBlob = await imglyRemoveBg(blob, {
-                  model: "isnet_fp16",
-                  proxyToWorker: true,
-                });
-                if (jobId !== activeJobIdRef.current) return;
-                const resultUrl = URL.createObjectURL(resultBlob);
-                const aiImg = new Image();
-                aiImg.onload = () => {
+          // Phase 3: If Python rembg sidecar is online, isolate portrait server-side (~300ms)
+          // so mobile phones avoid downloading the 24 MB ONNX model.
+          const studioDataUrl = offscreen.toDataURL("image/png");
+          tryPythonPortraitCutout(studioDataUrl)
+            .then((pyCutoutUrl) => {
+              if (jobId !== activeJobIdRef.current) return;
+              if (pyCutoutUrl) {
+                const pyImg = new Image();
+                pyImg.onload = () => {
                   if (jobId !== activeJobIdRef.current) return;
-                  setCutoutImage(aiImg);
+                  setCutoutImage(pyImg);
                   setAiCutoutApplied(true);
                   setIsAiProcessing(false);
                 };
-                aiImg.onerror = () => {
+                pyImg.onerror = () => {
                   if (jobId === activeJobIdRef.current) setIsAiProcessing(false);
                 };
-                aiImg.src = resultUrl;
-              } catch (aiErr) {
-                console.warn("AI background removal fallback active:", aiErr);
-                if (jobId === activeJobIdRef.current) setIsAiProcessing(false);
+                pyImg.src = pyCutoutUrl;
+                return;
               }
-            }
-          }, "image/png");
+
+              // Seamless local fallback to off-thread Web Worker
+              offscreen.toBlob(async (blob) => {
+                if (!blob || jobId !== activeJobIdRef.current) {
+                  if (jobId === activeJobIdRef.current) setIsAiProcessing(false);
+                  return;
+                }
+
+                if (workerRef.current) {
+                  workerRef.current.postMessage({ id: jobId, imageBlob: blob });
+                } else {
+                  try {
+                    const { removeBackground: imglyRemoveBg } = await import(
+                      "@imgly/background-removal"
+                    );
+                    const resultBlob = await imglyRemoveBg(blob, {
+                      model: "isnet_fp16",
+                      proxyToWorker: true,
+                    });
+                    if (jobId !== activeJobIdRef.current) return;
+                    const resultUrl = URL.createObjectURL(resultBlob);
+                    const aiImg = new Image();
+                    aiImg.onload = () => {
+                      if (jobId !== activeJobIdRef.current) return;
+                      setCutoutImage(aiImg);
+                      setAiCutoutApplied(true);
+                      setIsAiProcessing(false);
+                    };
+                    aiImg.onerror = () => {
+                      if (jobId === activeJobIdRef.current) setIsAiProcessing(false);
+                    };
+                    aiImg.src = resultUrl;
+                  } catch (aiErr) {
+                    console.warn("AI background removal fallback active:", aiErr);
+                    if (jobId === activeJobIdRef.current) setIsAiProcessing(false);
+                  }
+                }
+              }, "image/png");
+            })
+            .catch(() => {
+              if (jobId === activeJobIdRef.current) setIsAiProcessing(false);
+            });
         } catch (dispatchErr) {
           console.warn("Failed to dispatch AI cutout task:", dispatchErr);
           if (jobId === activeJobIdRef.current) setIsAiProcessing(false);

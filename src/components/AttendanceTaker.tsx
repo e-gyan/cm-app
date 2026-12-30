@@ -47,8 +47,10 @@ import {
   saveAttendance,
   loadData,
   updateMember,
+  updateSettings,
   flushPendingWrites,
 } from "../services/storageService";
+import { getAvailableLcVenues } from "../services/coherenceEngine";
 import { sanitizeInput, determineGenderByName } from "../services/securityService";
 import { matchesScope, getScopeDisplayLabel, isStaffOrTeacher, formatMemberDisplayName, isAdminAccount, isTrueAdminLogin } from "../lib/teacherDivision";
 import { hasRoleSubfeature, isSuperAdminUser } from "../lib/permissions";
@@ -123,6 +125,69 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
   );
   const [specialEventName, setSpecialEventName] = useState("");
   const [showEventModal, setShowEventModal] = useState(false);
+
+  // Wednesday LC Live Venue State
+  const availableLcVenues = useMemo(
+    () => getAvailableLcVenues(data.settings, data.attendance),
+    [data.settings, data.attendance],
+  );
+  const [selectedLcVenue, setSelectedLcVenue] = useState<string>("");
+  const [newLcVenueInput, setNewLcVenueInput] = useState<string>("");
+  const [isAddingLcVenue, setIsAddingLcVenue] = useState<boolean>(false);
+  const [lcVenueMap, setLcVenueMap] = useState<Record<string, string>>({});
+  const [lcVenueModalMemberId, setLcVenueModalMemberId] = useState<string | null>(null);
+
+  const persistLcVenueOption = (venueName: string) => {
+    const trimmed = venueName.trim();
+    if (!trimmed) return "";
+    const existing = data.settings?.lcVenues || [];
+    const alreadyExists = existing.some(
+      (v) => v.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (!alreadyExists) {
+      const nextVenues = [...existing, trimmed].sort((a, b) => a.localeCompare(b));
+      updateSettings({
+        ...data.settings,
+        lcVenues: nextVenues,
+      }).catch(console.error);
+      onUpdate();
+    }
+    return trimmed;
+  };
+
+  const openLcVenuePromptForShepherd = (memberId: string) => {
+    const existingForMember = lcVenueMap[memberId] || "";
+    const defaultVenue = existingForMember || selectedLcVenue || availableLcVenues[0] || "";
+    setSelectedLcVenue(defaultVenue);
+    setNewLcVenueInput("");
+    setIsAddingLcVenue(availableLcVenues.length === 0);
+    setLcVenueModalMemberId(memberId);
+  };
+
+  const handleConfirmLcVenueForShepherd = () => {
+    if (!lcVenueModalMemberId) return;
+    const usingNewInput = isAddingLcVenue || availableLcVenues.length === 0;
+    const rawVenue = usingNewInput ? newLcVenueInput : selectedLcVenue;
+    const savedVenue = persistLcVenueOption(rawVenue);
+    if (!savedVenue) return;
+
+    const newPresent = new Set(presentIds);
+    const newServiceMap = { ...serviceMap };
+    const newLcVenueMap = { ...lcVenueMap };
+
+    newPresent.add(lcVenueModalMemberId);
+    newServiceMap[lcVenueModalMemberId] = "CELL";
+    newLcVenueMap[lcVenueModalMemberId] = savedVenue;
+
+    setPresentIds(newPresent);
+    setServiceMap(newServiceMap);
+    setLcVenueMap(newLcVenueMap);
+    setSelectedLcVenue(savedVenue);
+    setNewLcVenueInput("");
+    setIsAddingLcVenue(false);
+    setLcVenueModalMemberId(null);
+    saveDraft(newPresent, punctualIds, newServiceMap);
+  };
 
   const [searchTerm, setSearchTerm] = useState("");
   const [filterType, setFilterType] = useState<string>(
@@ -439,7 +504,9 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       const combinedPresent = new Set<string>();
       const combinedPunctual = new Set<string>();
       const combinedServices: Record<string, ServiceType> = {};
+      const combinedLcVenues: Record<string, string> = {};
       let loadedEventName = "";
+      let loadedLcVenue = "";
 
       const globalEventRecord = data.attendance.find(
         (r) =>
@@ -485,7 +552,17 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
             if (record.serviceMap && record.serviceMap[id]) {
               combinedServices[id] = record.serviceMap[id];
             }
+            if (record.lcVenueByMemberId && record.lcVenueByMemberId[id]) {
+              combinedLcVenues[id] = record.lcVenueByMemberId[id];
+              if (!loadedLcVenue) loadedLcVenue = record.lcVenueByMemberId[id];
+            } else if (record.lcVenue) {
+              combinedLcVenues[id] = record.lcVenue;
+              if (!loadedLcVenue) loadedLcVenue = record.lcVenue;
+            }
           });
+          if (!loadedLcVenue && record.lcVenue) {
+            loadedLcVenue = record.lcVenue;
+          }
           targetPunctual.forEach((id) => combinedPunctual.add(id));
         }
       });
@@ -601,7 +678,13 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           setPresentIds(combinedPresent);
           setPunctualIds(combinedPunctual);
           setServiceMap(combinedServices);
+          setLcVenueMap(combinedLcVenues);
           setSpecialEventName(loadedEventName);
+          if (loadedLcVenue) {
+            setSelectedLcVenue(loadedLcVenue);
+          } else if (!selectedLcVenue && availableLcVenues.length > 0) {
+            setSelectedLcVenue(availableLcVenues[0]);
+          }
           serviceMapToScan = combinedServices;
           setPrefillNotice(null);
         }
@@ -674,14 +757,25 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       return;
     }
 
+    // On Wednesdays (LC Live), tapping an unmarked shepherd opens the LC Venue pop-up
+    if (isWednesdayDate && !presentIds.has(id)) {
+      openLcVenuePromptForShepherd(id);
+      return;
+    }
+
     const newPresent = new Set(presentIds);
     const newServiceMap = { ...serviceMap };
+    const newLcVenueMap = { ...lcVenueMap };
+    const activeVenueName = (selectedLcVenue || newLcVenueInput).trim();
     let nextPunctual = punctualIds;
 
     // If not currently present, mark present with CURRENT selected service
     if (!newPresent.has(id)) {
       newPresent.add(id);
       newServiceMap[id] = currentService;
+      if (isWednesdayDate && activeVenueName) {
+        newLcVenueMap[id] = activeVenueName;
+      }
     } else {
       // If already present...
       const assignedService = newServiceMap[id];
@@ -690,6 +784,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
       if (assignedService === currentService) {
         newPresent.delete(id);
         delete newServiceMap[id];
+        delete newLcVenueMap[id];
 
         // Remove from punctual if they become absent
         if (punctualIds.has(id)) {
@@ -702,11 +797,15 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         // If assigned service DIFFERENT from current selection, SWITCH service
         // e.g. Was 'JOY', now clicking while 'ENLARGEMENT' is active -> Switch to 'ENLARGEMENT'
         newServiceMap[id] = currentService;
+        if (isWednesdayDate && activeVenueName) {
+          newLcVenueMap[id] = activeVenueName;
+        }
       }
     }
 
     setPresentIds(newPresent);
     setServiceMap(newServiceMap);
+    setLcVenueMap(newLcVenueMap);
     saveDraft(newPresent, nextPunctual, newServiceMap);
   };
 
@@ -920,6 +1019,30 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         });
         finalServiceMap = cleanServiceMap;
 
+        const isLCLive =
+          isWednesday(selectedDate) &&
+          (currentService === "CELL" || Object.values(finalServiceMap).includes("CELL"));
+        const activeVenueName = isLCLive
+          ? persistLcVenueOption(selectedLcVenue || newLcVenueInput)
+          : "";
+        if (isLCLive && activeVenueName && !selectedLcVenue) {
+          setSelectedLcVenue(activeVenueName);
+          setNewLcVenueInput("");
+          setIsAddingLcVenue(false);
+        }
+
+        const mergedLcVenueMap: Record<string, string> = {
+          ...(existingRecord?.lcVenueByMemberId || {}),
+          ...lcVenueMap,
+        };
+        const cleanLcVenueMap: Record<string, string> = {};
+        if (isLCLive) {
+          finalPresent.forEach((id: string) => {
+            const v = (mergedLcVenueMap[id] || activeVenueName || existingRecord?.lcVenue || "").trim();
+            if (v) cleanLcVenueMap[id] = v;
+          });
+        }
+
         // Determine changes
         const oldPresent = existingRecord
           ? existingRecord.presentMemberIds.sort().join(",")
@@ -932,6 +1055,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         const oldMapStr = JSON.stringify(existingRecord?.serviceMap || {});
         const newMapStr = JSON.stringify(finalServiceMap);
         const oldEventName = existingRecord?.eventName || "";
+        const oldLcVenue = existingRecord?.lcVenue || "";
+        const newLcVenue = isLCLive ? (activeVenueName || oldLcVenue) : oldLcVenue;
+        const oldLcVenueMapStr = JSON.stringify(existingRecord?.lcVenueByMemberId || {});
+        const newLcVenueMapStr = JSON.stringify(cleanLcVenueMap);
         const hasSpecialInFinal =
           Object.values(finalServiceMap).includes("SPECIAL");
         const newEventName =
@@ -941,7 +1068,9 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           oldPresent !== newPresent ||
           oldPunctual !== newPunctual ||
           oldMapStr !== newMapStr ||
-          oldEventName !== newEventName
+          oldEventName !== newEventName ||
+          oldLcVenue !== newLcVenue ||
+          oldLcVenueMapStr !== newLcVenueMapStr
         ) {
           hasActualChanges = true;
           const scopedBranchId =
@@ -962,7 +1091,6 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
               ? `${selectedDate}_${churchId}`
               : `${selectedDate}_${churchId}_${effectiveBranchId.replace(/[^a-zA-Z0-9]/g, "")}`;
           setPrefillNotice(null);
-          const isLCLive = isWednesday(selectedDate) && (currentService === "CELL" || Object.values(finalServiceMap).includes("CELL"));
           const recordEventName = isLCLive
             ? (specialEventName || existingRecord?.eventName || "Wednesday LC Live")
             : newEventName;
@@ -976,6 +1104,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
             serviceMap: finalServiceMap,
             eventName: recordEventName,
             attendanceType: isLCLive ? "CELL" : "SUNDAY",
+            ...(isLCLive && newLcVenue ? { lcVenue: newLcVenue } : {}),
+            ...(isLCLive && Object.keys(cleanLcVenueMap).length > 0
+              ? { lcVenueByMemberId: cleanLcVenueMap }
+              : {}),
             lastUpdated: Date.now()
           });
         }
@@ -1975,17 +2107,39 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           </div>
         )}
 
-        {isWednesdayDate && (
-          <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 text-emerald-800 px-3.5 py-2 rounded-2xl text-xs font-bold mb-1 shadow-2xs">
-            <div className="flex items-center gap-2">
-              <span className="text-base">🌿</span>
-              <span>LC Live — Wednesday Shepherds Meeting</span>
+        {isWednesdayDate && (() => {
+          const activeVenuesToday = Array.from(
+            new Set(
+              Object.entries(lcVenueMap)
+                .filter(([id, v]) => presentIds.has(id) && v.trim())
+                .map(([, v]) => v.trim()),
+            ),
+          );
+
+          return (
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 px-3.5 py-2.5 rounded-2xl text-xs font-bold mb-1 shadow-2xs flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin size={15} className="text-emerald-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="truncate">LC Live: Wednesday Shepherds Meeting</div>
+                  <div className="text-[11px] font-medium text-emerald-700/90">
+                    Tap a shepherd's name to record attendance and select or enter their LC venue.
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activeVenuesToday.length > 0 && (
+                  <span className="text-[10px] bg-white text-emerald-800 border border-emerald-200 px-2.5 py-0.5 rounded-full font-extrabold">
+                    {activeVenuesToday.length} {activeVenuesToday.length === 1 ? "Venue" : "Venues"} Recorded
+                  </span>
+                )}
+                <span className="text-[10px] bg-emerald-600 text-white px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider">
+                  Shepherds Only
+                </span>
+              </div>
             </div>
-            <span className="text-[10px] bg-emerald-600 text-white px-2.5 py-0.5 rounded-full font-black uppercase tracking-wider">
-              Shepherds Only
-            </span>
-          </div>
-        )}
+          );
+        })()}
 
         {isDynamicSpecialDate && (
           <div className="flex items-center justify-between bg-purple-50 border border-purple-200 text-purple-900 px-3.5 py-2 rounded-2xl text-xs font-bold mb-1 shadow-2xs">
@@ -3045,7 +3199,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                                 <div className="text-[11px] font-bold text-indigo-700 flex items-center gap-1.5">
                                   <Check size={13} className="text-indigo-600 shrink-0" />
                                   <span>
-                                    New {roleBadgeLabel} in {item.detectedChurch} Church — verify details:
+                                    New {roleBadgeLabel} in {item.detectedChurch} Church: verify details:
                                   </span>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -3439,8 +3593,21 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                       {/* Service Badge if Present */}
                       {isPresent && assignedService && (
                         <div
+                          onClick={
+                            assignedService === "CELL" && isWednesdayDate
+                              ? (e) => {
+                                  e.stopPropagation();
+                                  openLcVenuePromptForShepherd(member.id);
+                                }
+                              : undefined
+                          }
+                          title={
+                            assignedService === "CELL" && isWednesdayDate
+                              ? "Tap to change LC Venue"
+                              : undefined
+                          }
                           className={`mt-1 inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase border ${assignedService === "CELL"
-                            ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                            ? "bg-emerald-100 text-emerald-800 border-emerald-200 hover:bg-emerald-200 cursor-pointer"
                             : assignedService === "JOY"
                               ? "bg-amber-100 text-amber-700 border-amber-200"
                               : assignedService === "ENLARGEMENT"
@@ -3450,8 +3617,10 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                         >
                           {assignedService === "CELL" ? (
                             <>
-                              <span className="text-[11px]">🌿</span>
-                              <span>LC Live</span>
+                              <MapPin size={10} />
+                              <span>
+                                LC Live{lcVenueMap[member.id] ? ` · ${lcVenueMap[member.id]}` : ""}
+                              </span>
                             </>
                           ) : assignedService === "JOY" ? (
                             <>
@@ -3490,7 +3659,7 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
                                 e.stopPropagation();
                                 navigator.clipboard
                                   ?.writeText(
-                                    `Child Pick-Up Pass (${selectedDate}) — ${member.name}: ${code}`,
+                                    `Child Pick-Up Pass (${selectedDate}) - ${member.name}: ${code}`,
                                   )
                                   .catch(() => {});
                                 setCopiedPickupId(member.id);
@@ -3725,8 +3894,169 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
         </div>
       )}
 
+      {/* WEDNESDAY LC VENUE SELECTION POP-UP MODAL */}
+      {lcVenueModalMemberId && (() => {
+        const targetShepherd = data.members.find((m) => m.id === lcVenueModalMemberId);
+        const showNewInput = availableLcVenues.length === 0 || isAddingLcVenue;
+        const canConfirm = showNewInput ? Boolean(newLcVenueInput.trim()) : Boolean(selectedLcVenue.trim());
+
+        return (
+          <ModalPortal
+            onClose={() => {
+              setLcVenueModalMemberId(null);
+              setIsAddingLcVenue(false);
+              setNewLcVenueInput("");
+            }}
+            zIndexClass="z-[10040]"
+          >
+            <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
+              <div className="px-5 py-4 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 rounded-xl bg-emerald-600 text-white shrink-0">
+                    <MapPin size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-extrabold text-sm sm:text-base text-slate-900 truncate">
+                      Wednesday LC Venue
+                    </h3>
+                    <p className="text-xs text-emerald-800 font-semibold truncate">
+                      {targetShepherd ? formatMemberDisplayName(targetShepherd) : "Shepherd"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLcVenueModalMemberId(null);
+                    setIsAddingLcVenue(false);
+                    setNewLcVenueInput("");
+                  }}
+                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-emerald-100/70"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleConfirmLcVenueForShepherd();
+                }}
+                className="p-5 space-y-4"
+              >
+                {showNewInput ? (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-extrabold text-slate-700">
+                      {availableLcVenues.length === 0
+                        ? "Enter LC Venue Name"
+                        : "Add a New LC Venue"}
+                    </label>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={newLcVenueInput}
+                      onChange={(e) => setNewLcVenueInput(e.target.value)}
+                      placeholder="e.g. Main Auditorium, East Legon Cell"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      Saved automatically to the LC Venue dropdown for quick selection next time.
+                    </p>
+                    {availableLcVenues.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAddingLcVenue(false);
+                          setNewLcVenueInput("");
+                        }}
+                        className="text-xs font-bold text-emerald-700 hover:text-emerald-900"
+                      >
+                        Choose from saved LC venues instead
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-extrabold text-slate-700">
+                        Select LC Venue
+                      </label>
+                      <select
+                        value={selectedLcVenue}
+                        onChange={(e) => setSelectedLcVenue(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="">-- Select LC Venue --</option>
+                        {availableLcVenues.map((venue) => (
+                          <option key={venue} value={venue}>
+                            {venue}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {availableLcVenues.length > 0 && availableLcVenues.length <= 8 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {availableLcVenues.map((venue) => (
+                          <button
+                            key={venue}
+                            type="button"
+                            onClick={() => setSelectedLcVenue(venue)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                              selectedLcVenue === venue
+                                ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                                : "bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-300"
+                            }`}
+                          >
+                            {venue}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddingLcVenue(true);
+                        setNewLcVenueInput("");
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:text-emerald-900 pt-1"
+                    >
+                      <Plus size={14} />
+                      <span>Add Another LC Venue</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLcVenueModalMemberId(null);
+                      setIsAddingLcVenue(false);
+                      setNewLcVenueInput("");
+                    }}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!canConfirm}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold shadow-sm flex items-center gap-1.5"
+                  >
+                    <Check size={14} />
+                    <span>Mark Present</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </ModalPortal>
+        );
+      })()}
+
       {/* Floating Quick Save Pill so users never have to scroll up to save */}
-      {!isSmartPasteOpen && !isAddingFNF && !showLeaderboard && !showEventModal && (
+      {!isSmartPasteOpen && !isAddingFNF && !showLeaderboard && !showEventModal && !lcVenueModalMemberId && (
         <div className="fixed bottom-20 md:bottom-8 right-4 md:right-8 z-40 animate-in fade-in slide-in-from-bottom-3">
           <button
             type="button"

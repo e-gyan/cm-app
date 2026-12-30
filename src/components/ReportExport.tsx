@@ -11,7 +11,11 @@ import {
   isFnfCombined,
 } from "../types";
 import { getPrecedingWednesday, isBirthdayThisWeek, isBirthdayInDateRange, extractBirthMonthDay } from "../lib/dateUtils";
-import { YearEndAwardsStudio } from "./YearEndAwardsStudio";
+import { SmoothNumberInput } from "./SmoothInputs";
+
+const YearEndAwardsStudio = React.lazy(() =>
+  import("./YearEndAwardsStudio").then((m) => ({ default: m.YearEndAwardsStudio })),
+);
 import {
   Copy,
   FileText,
@@ -176,9 +180,11 @@ const ReportExport: React.FC<ReportExportProps> = ({
     firstFruitsOverride: "",
   }));
 
-  // Auto-aggregate Wednesday cell attendance for the current branch and selected Sunday
-  const autoWednesdayCellAttendance = useMemo(() => {
-    if (!selectedDate) return 0;
+  // Auto-aggregate Wednesday cell attendance and distinct LC Venues for the current branch and selected Sunday
+  const autoWednesdayCellSummary = useMemo(() => {
+    if (!selectedDate) {
+      return { totalAttendance: 0, distinctVenues: [] as string[], venueCount: 0 };
+    }
     const precedingWedStr = getPrecedingWednesday(selectedDate);
     const branchCellRecords = data.attendance.filter((r) => {
       const isTargetDate =
@@ -191,17 +197,41 @@ const ReportExport: React.FC<ReportExportProps> = ({
     });
 
     const attendeeIds = new Set<string>();
+    const venueMap = new Map<string, string>();
+    const addVenue = (raw?: string) => {
+      const trimmed = (raw || "").trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!venueMap.has(key)) venueMap.set(key, trimmed);
+    };
+
     branchCellRecords.forEach((r) => {
+      let recordHasScopedAttendee = false;
       (r.presentMemberIds || []).forEach((id) => {
         const mem = data.members.find((m) => m.id === id);
         if (mem && matchesScope(mem, activeBranchId || branchObj.id, data.settings?.organization)) {
           attendeeIds.add(id);
+          recordHasScopedAttendee = true;
+          if (r.lcVenueByMemberId && r.lcVenueByMemberId[id]) {
+            addVenue(r.lcVenueByMemberId[id]);
+          }
         }
       });
+      if (recordHasScopedAttendee && r.lcVenue) {
+        addVenue(r.lcVenue);
+      }
     });
 
-    return attendeeIds.size;
+    const distinctVenues = Array.from(venueMap.values()).sort((a, b) => a.localeCompare(b));
+    const totalAttendance = attendeeIds.size;
+    const venueCount = distinctVenues.length > 0 ? distinctVenues.length : totalAttendance > 0 ? 1 : 0;
+
+    return { totalAttendance, distinctVenues, venueCount };
   }, [data.attendance, data.members, selectedDate, activeBranchId, branchObj.id, data.settings?.organization]);
+
+  const autoWednesdayCellAttendance = autoWednesdayCellSummary.totalAttendance;
+  const autoWednesdayVenueCount = autoWednesdayCellSummary.venueCount;
+  const autoWednesdayVenues = autoWednesdayCellSummary.distinctVenues;
 
   // Synchronize / load saved values from localStorage per branch & date
   useEffect(() => {
@@ -229,7 +259,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
           cellEvangelism: parsed.cellEvangelism ?? 0,
           outreachSouls: parsed.outreachSouls ?? 0,
           totalSoulsWonOverride: parsed.totalSoulsWonOverride ?? "",
-          cellMeetingsHeld: (parsed.cellMeetingsHeld !== undefined && parsed.cellMeetingsHeld !== 0) ? parsed.cellMeetingsHeld : (autoWednesdayCellAttendance > 0 ? 1 : 0),
+          cellMeetingsHeld: (parsed.cellMeetingsHeld !== undefined && parsed.cellMeetingsHeld !== 0) ? parsed.cellMeetingsHeld : autoWednesdayVenueCount,
           totalCellAttendance: (parsed.totalCellAttendance !== undefined && parsed.totalCellAttendance !== 0) ? parsed.totalCellAttendance : autoWednesdayCellAttendance,
           newMembersOverride: parsed.newMembersOverride ?? "",
           spectacularEvent: parsed.spectacularEvent || "",
@@ -262,7 +292,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       cellEvangelism: 0,
       outreachSouls: 0,
       totalSoulsWonOverride: "",
-      cellMeetingsHeld: autoWednesdayCellAttendance > 0 ? 1 : 0,
+      cellMeetingsHeld: autoWednesdayVenueCount,
       totalCellAttendance: autoWednesdayCellAttendance,
       newMembersOverride: "",
       spectacularEvent: "",
@@ -271,7 +301,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       partnershipsOverride: "",
       firstFruitsOverride: "",
     }));
-  }, [selectedDate, branchObj.id, branchObj.name, autoWednesdayCellAttendance]);
+  }, [selectedDate, branchObj.id, branchObj.name, autoWednesdayCellAttendance, autoWednesdayVenueCount]);
 
   const updateBcReportField = (field: keyof BCReportState, val: any) => {
     setBcReportState((prev) => {
@@ -1300,10 +1330,13 @@ const ReportExport: React.FC<ReportExportProps> = ({
       const effectiveCellMeetings =
         bcReportState.cellMeetingsHeld !== undefined && bcReportState.cellMeetingsHeld !== 0
           ? bcReportState.cellMeetingsHeld
-          : (effectiveCellAttendance > 0 ? 1 : 0);
+          : autoWednesdayVenueCount;
 
       r += `CELL SYSTEM REPORT\n`;
       r += `NUMBER OF CELL MEETINGS HELD - ${effectiveCellMeetings}\n`;
+      if (autoWednesdayVenues.length > 0) {
+        r += `LC VENUES (${autoWednesdayVenues.length}) - ${autoWednesdayVenues.join(", ")}\n`;
+      }
       r += `TOTAL CELL ATTENDANCE - ${effectiveCellAttendance}\n\n`;
 
       r += `SPECTACULAR EVENT: ${bcReportState.spectacularEvent || ""}\n`;
@@ -2346,16 +2379,16 @@ const ReportExport: React.FC<ReportExportProps> = ({
       text += `*CHURCH TRANSITIONS (< 3 MONTHS) (${promotionsDueList.length})*\n`;
       promotionsDueList.forEach((item, idx) => {
         const parentPhone = item.member.parentPhone || item.member.phone || "N/A";
-        text += `${idx + 1}. *${item.member.name}* (${item.fromChurch} → ${item.toChurch} | ${item.currentAgeText}) — ${item.monthsRemainingText} | Contact: ${parentPhone}\n`;
+        text += `${idx + 1}. *${item.member.name}* (${item.fromChurch} -> ${item.toChurch} | ${item.currentAgeText}) - ${item.monthsRemainingText} | Contact: ${parentPhone}\n`;
       });
       text += `\n`;
     }
 
     if (membersBehindAttendanceList.length > 0 && dueSoonSectionTab !== "TRANSITIONS") {
-      text += `*ATTENDANCE BEHIND — MEMBERS (${membersBehindAttendanceList.length})*\n`;
+      text += `*ATTENDANCE BEHIND: MEMBERS (${membersBehindAttendanceList.length})*\n`;
       membersBehindAttendanceList.forEach((item, idx) => {
         const parentPhone = item.member.parentPhone || item.member.phone || "N/A";
-        text += `${idx + 1}. *${item.member.name}* [${item.church}] — ${item.attended}/${item.total} (${item.rate}%) | Contact: ${parentPhone}\n`;
+        text += `${idx + 1}. *${item.member.name}* [${item.church}] - ${item.attended}/${item.total} (${item.rate}%) | Contact: ${parentPhone}\n`;
       });
     }
 
@@ -2382,7 +2415,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
               </h3>
               <p className="text-indigo-200 text-xs mt-0.5">
                 {!isLeadershipViewer
-                  ? `${shepherdOwnChurch} Church — Transitions (< 3 months) and Attendance Watch`
+                  ? `${shepherdOwnChurch} Church: Transitions (< 3 months) and Attendance Watch`
                   : "Upcoming church age transitions (< 3 months) and members behind in attendance."}
               </p>
             </div>
@@ -2970,7 +3003,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       };
     };
 
-    let out = `*DYNAMIC ${modeTitle} — ${scopeTitle}*\n`;
+    let out = `*DYNAMIC ${modeTitle} - ${scopeTitle}*\n`;
     out += `Period: ${snap.periodLabel}\n`;
     out += `==============================\n\n`;
 
@@ -3082,7 +3115,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
         const maxSessions = Math.max(1, snap.sessionDatesCount);
         snap.topConsistentChildren.forEach((item, i) => {
           const pct = Math.round((item.count / maxSessions) * 100);
-          out += `${i + 1}. ${item.member.name} [${item.member.assignedChurch || ""}] — ${item.count}/${maxSessions} (${pct}%)\n`;
+          out += `${i + 1}. ${item.member.name} [${item.member.assignedChurch || ""}] - ${item.count}/${maxSessions} (${pct}%)\n`;
         });
         out += `\n`;
       }
@@ -3115,7 +3148,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
           const shepherd = data.members.find((m) => m.id === s.teacherId)?.name || "Shepherd";
           const typeLabel = s.sessionType === "CALL" ? "Call" : "Visit";
           const reachedCount = s.visitedMemberIds?.length || 0;
-          out += `${i + 1}. ${s.date} — ${typeLabel} by ${shepherd} (${reachedCount} children • ${s.status})\n`;
+          out += `${i + 1}. ${s.date} - ${typeLabel} by ${shepherd} (${reachedCount} children • ${s.status})\n`;
         });
       }
       out += `\n`;
@@ -3129,7 +3162,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
         allPrayers.forEach((p, i) => {
           const shepherd = data.members.find((m) => m.id === p.teacherId)?.name || "Shepherd";
           const mins = Number(p.durationMins) > 0 ? `${p.durationMins} mins` : "30 mins";
-          out += `${i + 1}. ${p.date} — ${shepherd} (${p.isCompleted ? `Completed • ${mins}` : "Pending"})\n`;
+          out += `${i + 1}. ${p.date} - ${shepherd} (${p.isCompleted ? `Completed • ${mins}` : "Pending"})\n`;
         });
       }
       out += `\n`;
@@ -3155,7 +3188,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       } else {
         snap.dueSoonItems.forEach((item, i) => {
           const phone = item.member.parentPhone || item.member.phone || "N/A";
-          out += `${i + 1}. ${item.member.name} (${item.fromChurch} → ${item.toChurch} | ${item.currentAgeText}) — ${item.monthsRemainingText} | Contact: ${phone}\n`;
+          out += `${i + 1}. ${item.member.name} (${item.fromChurch} -> ${item.toChurch} | ${item.currentAgeText}) - ${item.monthsRemainingText} | Contact: ${phone}\n`;
         });
         out += `\n`;
       }
@@ -3179,7 +3212,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
       } else {
         snap.behindItems.forEach((item, i) => {
           const contact = item.member.parentPhone || item.member.phone || "N/A";
-          out += `${i + 1}. ${item.member.name} [${item.church}] — ${item.attended}/${item.total} (${item.rate}%) | Shepherd: ${item.shepherdName} | Contact: ${contact}\n`;
+          out += `${i + 1}. ${item.member.name} [${item.church}] - ${item.attended}/${item.total} (${item.rate}%) | Shepherd: ${item.shepherdName} | Contact: ${contact}\n`;
         });
         out += `\n`;
       }
@@ -3197,7 +3230,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
         out += `• Children on Excused Break: ${snap.excusedBreakItems.length} | Total Paused Sessions: ${totalPaused}\n\n`;
       } else {
         snap.excusedBreakItems.forEach((x, i) => {
-          out += `${i + 1}. ${x.member.name} [${x.member.assignedChurch || ""}] — ${x.summary.excusedSessions} paused (${x.summary.attendedSessions}/${x.summary.effectiveTotalSessions})\n`;
+          out += `${i + 1}. ${x.member.name} [${x.member.assignedChurch || ""}] - ${x.summary.excusedSessions} paused (${x.summary.attendedSessions}/${x.summary.effectiveTotalSessions})\n`;
         });
         out += `\n`;
       }
@@ -3212,7 +3245,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
         out += `• ${ch}: ${div.totalMembers} members / ${div.totalEligibleTeachers} shepherds (~${div.membersPerTeacherAvg} each)\n`;
         if (isDetailed && div.assignments.length > 0) {
           div.assignments.forEach((asg, idx) => {
-            out += `   ${idx + 1}. ${formatMemberDisplayName(asg.teacher)} — ${asg.count} assigned\n`;
+            out += `   ${idx + 1}. ${formatMemberDisplayName(asg.teacher)} - ${asg.count} assigned\n`;
           });
         }
       });
@@ -3234,7 +3267,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
         m.type === MemberType.TEACHER ||
         Boolean(m.role && m.role !== "NONE");
 
-      out += `*BIRTHDAYS — ${snap.periodLabel} (${snap.periodBirthdays.length})*\n`;
+      out += `*BIRTHDAYS - ${snap.periodLabel} (${snap.periodBirthdays.length})*\n`;
       if (snap.periodBirthdays.length === 0) {
         out += `_None_\n\n`;
       } else if (!isDetailed) {
@@ -3271,13 +3304,13 @@ const ReportExport: React.FC<ReportExportProps> = ({
           if (shepherds.length > 0) {
             out += `_Shepherds (${shepherds.length})_\n`;
             shepherds.forEach((s, idx) => {
-              out += `${idx + 1}. ${formatMemberDisplayName(s)} — ${formatBirthDateReadable(s.birthDate)}\n`;
+              out += `${idx + 1}. ${formatMemberDisplayName(s)} - ${formatBirthDateReadable(s.birthDate)}\n`;
             });
           }
           if (children.length > 0) {
             out += `_Children (${children.length})_\n`;
             children.forEach((c, idx) => {
-              out += `${idx + 1}. ${c.name} — ${formatBirthDateReadable(c.birthDate)}\n`;
+              out += `${idx + 1}. ${c.name} - ${formatBirthDateReadable(c.birthDate)}\n`;
             });
           }
         });
@@ -3303,7 +3336,7 @@ const ReportExport: React.FC<ReportExportProps> = ({
           auditMap.get(m.id)!.missing.push("Gender");
         });
         Array.from(auditMap.values()).forEach((entry, i) => {
-          out += `${i + 1}. ${entry.member.name} [${entry.member.assignedChurch || ""}] — Missing: ${entry.missing.join(", ")}\n`;
+          out += `${i + 1}. ${entry.member.name} [${entry.member.assignedChurch || ""}] - Missing: ${entry.missing.join(", ")}\n`;
         });
       }
       out += `\n`;
@@ -4095,31 +4128,31 @@ const ReportExport: React.FC<ReportExportProps> = ({
                         <div className="grid grid-cols-3 gap-2">
                           <div>
                             <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Altar Call</label>
-                            <input
-                              type="number"
-                              min="0"
+                            <SmoothNumberInput
+                              min={0}
+                              fallback={0}
                               value={bcReportState.altarCall}
-                              onChange={(e) => updateBcReportField("altarCall", parseInt(e.target.value) || 0)}
+                              onChange={(val) => updateBcReportField("altarCall", val)}
                               className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg font-bold text-center text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Cell Evan.</label>
-                            <input
-                              type="number"
-                              min="0"
+                            <SmoothNumberInput
+                              min={0}
+                              fallback={0}
                               value={bcReportState.cellEvangelism}
-                              onChange={(e) => updateBcReportField("cellEvangelism", parseInt(e.target.value) || 0)}
+                              onChange={(val) => updateBcReportField("cellEvangelism", val)}
                               className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg font-bold text-center text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Outreach</label>
-                            <input
-                              type="number"
-                              min="0"
+                            <SmoothNumberInput
+                              min={0}
+                              fallback={0}
                               value={bcReportState.outreachSouls}
-                              onChange={(e) => updateBcReportField("outreachSouls", parseInt(e.target.value) || 0)}
+                              onChange={(val) => updateBcReportField("outreachSouls", val)}
                               className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg font-bold text-center text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                           </div>
@@ -4141,12 +4174,19 @@ const ReportExport: React.FC<ReportExportProps> = ({
                         </span>
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5">Meetings Held</label>
-                            <input
-                              type="number"
-                              min="0"
+                            <label className="block text-[10px] font-bold text-slate-400 uppercase mb-0.5 flex items-center justify-between">
+                              <span>LC Venues / Held</span>
+                              {autoWednesdayVenueCount > 0 && (
+                                <span className="text-indigo-600 font-bold lowercase text-[10px]">
+                                  (auto: {autoWednesdayVenueCount})
+                                </span>
+                              )}
+                            </label>
+                            <SmoothNumberInput
+                              min={0}
+                              fallback={0}
                               value={bcReportState.cellMeetingsHeld}
-                              onChange={(e) => updateBcReportField("cellMeetingsHeld", parseInt(e.target.value) || 0)}
+                              onChange={(val) => updateBcReportField("cellMeetingsHeld", val)}
                               className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg font-bold text-center text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                           </div>
@@ -4159,22 +4199,22 @@ const ReportExport: React.FC<ReportExportProps> = ({
                                 </span>
                               )}
                             </label>
-                            <input
-                              type="number"
-                              min="0"
+                            <SmoothNumberInput
+                              min={0}
+                              fallback={0}
                               value={
                                 bcReportState.totalCellAttendance !== undefined && bcReportState.totalCellAttendance !== 0
                                   ? bcReportState.totalCellAttendance
                                   : (autoWednesdayCellAttendance || 0)
                               }
-                              onChange={(e) => updateBcReportField("totalCellAttendance", parseInt(e.target.value) || 0)}
+                              onChange={(val) => updateBcReportField("totalCellAttendance", val)}
                               className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg font-bold text-center text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                           </div>
                         </div>
                         <p className="text-[11px] text-slate-400 italic pt-1">
                           {autoWednesdayCellAttendance > 0
-                            ? `Auto-aggregated from Wednesday cell attendance (${autoWednesdayCellAttendance} present). Enter manual override if needed.`
+                            ? `Auto-aggregated from Wednesday LC Live (${autoWednesdayCellAttendance} present across ${autoWednesdayVenueCount} ${autoWednesdayVenueCount === 1 ? "venue" : "venues"}${autoWednesdayVenues.length > 0 ? `: ${autoWednesdayVenues.join(", ")}` : ""}).`
                             : "When there is none, 0 is recorded automatically."}
                         </p>
                       </div>
@@ -4262,15 +4302,23 @@ const ReportExport: React.FC<ReportExportProps> = ({
         {/* 2A. DYNAMIC BUILDER VIEW */}
         {activeTab === "DYNAMIC" && renderDynamicBuilderView()}
 
-        {/* 2A-2. YEAR-END AWARDS STUDIO */}
+        {/* 2A-2. YEAR-END AWARDS STUDIO (lazy-loaded on tab click) */}
         {activeTab === "AWARDS" && (
-          <YearEndAwardsStudio
-            data={data}
-            onUpdate={onUpdate}
-            activeChurch={activeChurch}
-            currentUser={currentUser}
-            activeBranchId={activeBranchId}
-          />
+          <React.Suspense
+            fallback={
+              <div className="p-10 text-center text-xs font-bold text-slate-400">
+                Loading Year-End Awards Studio...
+              </div>
+            }
+          >
+            <YearEndAwardsStudio
+              data={data}
+              onUpdate={onUpdate}
+              activeChurch={activeChurch}
+              currentUser={currentUser}
+              activeBranchId={activeBranchId}
+            />
+          </React.Suspense>
         )}
 
         {/* 2B. DUE SOON / PROMOTIONS VIEW */}

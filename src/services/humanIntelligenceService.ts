@@ -64,7 +64,7 @@ export const getEffectiveHumanIntelligenceConfig = (
         hi?.familyAndTransitions?.weeklyLessonTheme || "Walking in God's Love and Faithfulness",
       weeklyMemoryVerse:
         hi?.familyAndTransitions?.weeklyMemoryVerse ||
-        "Proverbs 22:6 — Train up a child in the way he should go.",
+        "Proverbs 22:6: Train up a child in the way he should go.",
       weeklyParentNote:
         hi?.familyAndTransitions?.weeklyParentNote ||
         "Thank you for partnering with us in nurturing your child's faith. We look forward to seeing you this Sunday!",
@@ -445,7 +445,7 @@ export const buildParentWeeklySnapshotText = (params: {
 }): string => {
   const cfg = getEffectiveHumanIntelligenceConfig(params.settings).familyAndTransitions;
   return [
-    `*${params.branchName} — ${params.churchLabel} Family Snapshot*`,
+    `*${params.branchName} - ${params.churchLabel} Family Snapshot*`,
     "",
     `*This Week's Theme:* ${cfg.weeklyLessonTheme}`,
     `*Memory Verse:* ${cfg.weeklyMemoryVerse}`,
@@ -473,7 +473,7 @@ export const buildTransitionHandoffSummary = (
     .slice(0, 5);
 
   return [
-    `*WARM TRANSITION HANDOFF — ${(member.assignedChurch || "UJ").toUpperCase()} → ${nextChurch.toUpperCase()}*`,
+    `*WARM TRANSITION HANDOFF: ${(member.assignedChurch || "UJ").toUpperCase()} -> ${nextChurch.toUpperCase()}*`,
     `Branch: ${branchName}`,
     "",
     `• Child: *${member.name}* (${ageStr} · ${member.gender || "N/A"})`,
@@ -627,7 +627,7 @@ export const answerAskCmdQuery = (params: {
           ? ["No shepherd exceeds the configured child load, high-risk follow-up, or missed-Sunday thresholds."]
           : alerts.slice(0, 6).map(
               (a) =>
-                `${formatMemberDisplayName(a.shepherd)} (${a.shepherd.assignedChurch || "CM"}): ${a.supportReasons.join("; ")} — ${a.careSuggestion}`,
+                `${formatMemberDisplayName(a.shepherd)} (${a.shepherd.assignedChurch || "CM"}): ${a.supportReasons.join("; ")}. ${a.careSuggestion}`,
             ),
       suggestedFollowUps: [
         "Which children need follow-up this week?",
@@ -644,7 +644,7 @@ export const answerAskCmdQuery = (params: {
       details:
         bdays.length === 0
           ? ["No upcoming child birthdays recorded in the next 7 days for this scope."]
-          : bdays.map((m) => `${m.name} (${m.assignedChurch || "CM"}) — DOB: ${m.birthDate}`),
+          : bdays.map((m) => `${m.name} (${m.assignedChurch || "CM"}) - DOB: ${m.birthDate}`),
       suggestedFollowUps: [
         "Who is due to transition this year?",
         "Which children need follow-up this week?",
@@ -685,10 +685,10 @@ export const answerAskCmdQuery = (params: {
       headline: `${alerts.length} children flagged on Early-Warning Radar (${high} high priority).`,
       details:
         alerts.length === 0
-          ? ["Attendance is steady — no early-warning drop-offs detected."]
+          ? ["Attendance is steady; no early-warning drop-offs detected."]
           : alerts.slice(0, 6).map(
               (a) =>
-                `${a.member.name} [${a.member.assignedChurch || "CM"}] (${a.priority}) — ${a.signals[0]?.label}`,
+                `${a.member.name} [${a.member.assignedChurch || "CM"}] (${a.priority}) - ${a.signals[0]?.label}`,
             ),
       suggestedFollowUps: [
         "Which shepherds need support?",

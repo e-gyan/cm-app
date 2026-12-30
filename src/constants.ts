@@ -26,6 +26,7 @@ export const APP_FEATURES_REGISTRY: FeatureDef[] = [
       { id: "church_distribution", name: "Church Distribution", description: "Attendance breakdown across UJ, LJ, K, and I." },
       { id: "gender_age_breakdown", name: "Gender and Age Analytics", description: "Gender and age group distribution." },
       { id: "recent_activities", name: "Recent Activity Log", description: "Live feed of member updates and promotions." },
+      { id: "human_intelligence", name: "Human Intelligence Hub", description: "Sunday Shepherd Brief, Ask CMD, YoY Funnel, and Shepherd Care Guard." },
     ],
   },
   {
@@ -58,6 +59,7 @@ export const APP_FEATURES_REGISTRY: FeatureDef[] = [
       { id: "service_selection", name: "Service Selection", description: "Switch between Joy, Enlargement, and Special services." },
       { id: "add_first_timer_quick", name: "Add First Timer / FNF", description: "Add new visitors during attendance." },
       { id: "attendance_history", name: "Attendance History", description: "View past attendance records." },
+      { id: "lc_venues", name: "Wednesday LC Venues", description: "Record and select Wednesday LC Live venues for shepherds." },
       { id: "duplicate_cleaner", name: "Duplicate Cleaner", description: "Remove duplicate attendance entries." },
     ],
   },
@@ -124,7 +126,8 @@ export const APP_FEATURES_REGISTRY: FeatureDef[] = [
     iconName: "Settings",
     subfeatures: [
       { id: "GENERAL", name: "General", description: "Configure feature toggles and defaults." },
-      { id: "COMPONENTS", name: "Components and Attendance", description: "Set FNF rules, attendance days, and alerts." },
+      { id: "COMPONENTS", name: "Components and Attendance", description: "Set FNF rules, attendance days, Human Intelligence, Certificate Studio, and alerts." },
+      { id: "certificate_studio", name: "Dynamic Certificate Studio", description: "Design global and per-category award certificates." },
       { id: "ALLOCATIONS", name: "Shepherd Allocations", description: "Assign children to shepherds." },
       { id: "CHURCHES", name: "Churches", description: "Manage church categories." },
       { id: "ORGANIZATION", name: "Organization", description: "Manage zones and branches." },

@@ -16,16 +16,69 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.22.0";
-export const APP_RELEASE_NAME = "2027 Human-Intelligent Care, Guided App Logo Studio, and Dynamic Certificate Designer";
-export const APP_BUILD_DATE = "2026-12-24";
+export const APP_VERSION = "1.25.0";
+export const APP_RELEASE_NAME = "Phase 3 Compute: Optional Python FastAPI Sidecar for Forecasting, Excel, PDF, and Portrait Cutout";
+export const APP_BUILD_DATE = "2026-12-30";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.25.0",
+    date: "2026-12-30",
+    title: "Phase 3 Compute: Optional Python FastAPI Sidecar for Forecasting, Excel, PDF, and Portrait Cutout",
+    badge: "Current Release",
+    changes: [
+      "Added a standalone Python FastAPI microservice (python-service/main.py, requirements.txt, requirements-full.txt, Dockerfile) providing Zero-PII damped Holt-Winters seasonal attendance forecasting, styled multi-sheet Excel (.xlsx) workbook export via openpyxl, optional server-side WeasyPrint PDF certificate packs, and optional rembg portrait cutout.",
+      "Added authenticated, Zero-PII Express proxy routes (/api/py/status, /api/py/forecast, /api/py/export-excel, /api/py/cutout) in server/routes/api.ts protected by optional X-Py-Service-Key shared secret.",
+      "Created pythonBridgeClient.ts and wired live Python Holt-Winters forecasts and Excel (.xlsx) downloads into AnalyticsHub, fast server-side cutout priority (with seamless local Web Worker fallback) into PhotoStudioModal, and a live Python Sidecar Health card into Settings -> Cloud Sync.",
+    ],
+  },
+  {
+    version: "1.24.1",
+    date: "2026-12-30",
+    title: "Wednesday LC Venue Shepherd Tap Pop-Up",
+    changes: [
+      "Moved Wednesday LC Live venue input and saved venue dropdown into a focused pop-up modal triggered directly when tapping a shepherd's name to record attendance (or tapping their LC Live badge to update their venue), automatically saving new venues for future dropdown selection and Branch Coordinator venue counts.",
+    ],
+  },
+  {
+    version: "1.24.0",
+    date: "2026-12-30",
+    title: "Phase 2 Scalability: Partitioned Firestore Shard Storage and Delta Sync",
+    changes: [
+      "Built a Partitioned Firestore Shard Storage Engine (firestoreShards.ts) that splits appData/main into bounded domain and yearly shards (appShards/manifest, settings, members_0..N at 200 members per bucket, attendance_YYYY, outreach, finances_YYYY, and notifications) so multi-branch growth never hits Firestore's 1 MB document ceiling.",
+      "Upgraded cloud writes in storageService.ts to dirty-only batched shard writes and realtime sync to single-listener manifest delta fetching (fetching only changed shard documents across devices).",
+      "Added zero-downtime automatic background migration from legacy appData/main (keeping appData/main intact as a read-only backup) and graceful fallback if updated Firestore rules have not been deployed yet.",
+      "Updated firestore.rules with strict per-shard schema validation for appShards/* plus support for LC Venue and pastoral/safeguarding fields.",
+      "Added a live Partitioned Cloud Storage Health and Re-Balance dashboard inside Settings -> Cloud Sync showing per-shard KB sizes, 1 MB cap headroom, and one-click shard migration.",
+    ],
+  },
+  {
+    version: "1.23.1",
+    date: "2026-12-30",
+    title: "Phase 1 Performance: Route Code-Splitting, Lazy Modals, and Vendor Chunking",
+    changes: [
+      "Converted all 8 main application views plus ChangelogModal, PhotoStudioModal, YearEndAwardsStudio, ShepherdAllocationManager, and CertificateDesignerPanel to React.lazy() async chunks with hover and touch prefetching.",
+      "Changed startup tab mounting in App.tsx from all 8 views simultaneously to only the active view on initial load, dramatically reducing mobile CPU and memory usage.",
+      "Replaced the root Recharts header sparkline with a zero-dependency inline SVG sparkline so Recharts and D3 stay completely off the initial entry chunk.",
+      "Configured Vite manualChunks in vite.config.ts to separate long-term cacheable vendor bundles (React, Firebase, Charts, Motion, Icons, Background Removal).",
+    ],
+  },
+  {
+    version: "1.23.0",
+    date: "2026-12-30",
+    title: "Cross-Component Coherence, Pre-Restore Review, Smooth Inputs, and Wednesday LC Venues",
+    changes: [
+      "Built a centralized Cross-Component Coherence Engine (coherenceEngine.ts) wired into storageService and App.tsx so changes in any component propagate instantaneously at 0ms across all views, rebalance children when shepherds are archived, and enforce live rights-aware capabilities across existing and new features.",
+      "Fixed Settings mobile horizontal overflow inside Components and Attendance with min-w-0 grid constraints and a responsive 2-column mobile section switcher, while making General and Component edits save instantly.",
+      "Added a Review and Restore Profile modal when restoring archived children or shepherds to inspect and update Church, Branch, Role Category (preventing invisible Not Member states), Status, Assigned Shepherd, DOB, and Parent Contact, and fixed People Hub role filters so all active categories are always visible.",
+      "Added SmoothNumberInput and SmoothTextInput across Settings, Certificate Designer, Dashboard, and Branch Coordinator Reports for effortless typing and backspacing, and replaced em-dashes across UI, reports, certificates, and templates with clean punctuation.",
+      "Added Wednesday Shepherds LC Venue tracking in Attendance (first-time input, saved dropdown history, multi-venue tagging per shepherd) and automatic LC Venue counting and listing in Branch Coordinator Cell System reports.",
+    ],
+  },
   {
     version: "1.22.0",
     date: "2026-12-24",
     title: "2027 Human-Intelligent Care, Guided App Logo Studio, and Dynamic Certificate Designer",
-    badge: "Current Release",
     changes: [
       "Added context-configurable 2027 Human-Intelligent Care modules managed under Settings -> Components and Attendance -> Human Intelligence: Sunday Morning Shepherd Brief (birthdays, vacation returns, new First Timers, and warm check-ins), Whole-Child Spiritual Journey Timeline (milestones, private pastoral and safety notes, photo consent, and warm transition handoff card), and Shepherd Care and Burnout Support Guard.",
       "Added Zero-Friction Sunday Operations in Attendance: daily Secure Parent Pick-Up Pass codes (configurable per church, default I and K) and browser Voice Dictation inside Smart Paste Attendance.",

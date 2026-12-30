@@ -6,6 +6,13 @@ import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import { computeEnsembleForecast, AttendancePoint } from "../lib/forecastModel";
 import {
+  getPythonComputeStatus,
+  requestPythonForecast,
+  downloadPythonExcelWorkbook,
+  PythonForecastResult,
+  PythonServiceStatus,
+} from "../services/pythonBridgeClient";
+import {
   AreaChart,
   Area,
   XAxis,
@@ -533,7 +540,7 @@ const DemographicsChart = ({
             <Cake size={16} className="text-pink-500" />
           </div>
           <div className="text-2xl font-black text-slate-800">
-            {demographicsData.avgAge ? `${demographicsData.avgAge} yrs` : "—"}
+            {demographicsData.avgAge ? `${demographicsData.avgAge} yrs` : "-"}
           </div>
           <span className="text-[10px] text-slate-400 mt-1">Active age group</span>
         </div>
@@ -555,7 +562,7 @@ const DemographicsChart = ({
             <Target size={16} className="text-teal-600" />
           </div>
           <div className="text-lg font-black text-teal-900 truncate" title={demographicsData.dominant?.group}>
-            {demographicsData.dominant?.group || "—"}
+            {demographicsData.dominant?.group || "-"}
           </div>
           <span className="text-[10px] text-teal-600/80 mt-1">
             {demographicsData.dominant?.count || 0} children ({demographicsData.dominant?.pct || 0}% of children)
@@ -1283,7 +1290,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
     window.open(url, "_blank");
   };
 
-  const predictionModel = useMemo(() => {
+  const chronologicalForecastPoints = useMemo<AttendancePoint[]>(() => {
     const today = new Date();
     const sundayRecords = data.attendance.filter(
       (r) =>
@@ -1292,7 +1299,6 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
         (effectiveChurch === "All" ? true : r.churchId === effectiveChurch)
     );
 
-    // Filter dates respecting selectedYear for YTD, or trailing dates up to today
     const allDatesAsc = [...new Set(sundayRecords.map((a) => a.date))]
       .filter((d) => {
         const dt = new Date(d);
@@ -1302,9 +1308,7 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
       })
       .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
 
-    if (allDatesAsc.length === 0) return null;
-
-    const chronologicalPoints: AttendancePoint[] = allDatesAsc.map((dateStr) => {
+    return allDatesAsc.map((dateStr) => {
       const records = sundayRecords.filter((a) => a.date === dateStr);
       let members = 0;
       let fnf = 0;
@@ -1339,8 +1343,6 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
         total: members + fnf + visitors + teachers,
       };
     });
-
-    return computeEnsembleForecast(chronologicalPoints, timeRange);
   }, [
     data.attendance,
     data.members,
@@ -1350,6 +1352,144 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
     timeRange,
     selectedYear,
   ]);
+
+  const predictionModel = useMemo(() => {
+    if (chronologicalForecastPoints.length === 0) return null;
+    return computeEnsembleForecast(chronologicalForecastPoints, timeRange);
+  }, [chronologicalForecastPoints, timeRange]);
+
+  const [pyStatus, setPyStatus] = useState<PythonServiceStatus | null>(null);
+  const [pyForecast, setPyForecast] = useState<PythonForecastResult | null>(null);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getPythonComputeStatus().then((st) => {
+      if (active) setPyStatus(st);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pyStatus?.online || !pyStatus.capabilities.forecasting || chronologicalForecastPoints.length < 3) {
+      setPyForecast(null);
+      return;
+    }
+    let active = true;
+    requestPythonForecast({
+      points: chronologicalForecastPoints.map((p) => ({
+        date: p.dateStr,
+        total: p.total,
+        members: p.members,
+        fnf: p.fnf,
+        visitors: p.visitors,
+        teachers: p.teachers,
+      })),
+      horizonWeeks: predictionModel?.horizonWeeks || 8,
+      churchLabel: effectiveChurch === "All" ? "CM Directorate" : `${effectiveChurch} Church`,
+    }).then((res) => {
+      if (active) setPyForecast(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [pyStatus, chronologicalForecastPoints, predictionModel?.horizonWeeks, effectiveChurch]);
+
+  const handleExportStyledExcel = async () => {
+    if (!pyStatus?.online || !pyStatus.capabilities.excel_export) return;
+    setIsExportingExcel(true);
+    try {
+      const scopeLabel = getScopeDisplayLabel(activeBranchId, data.settings?.organization);
+      const churchCodes =
+        effectiveChurch === "All"
+          ? Array.isArray(data.settings?.churches) && data.settings.churches.length > 0
+            ? data.settings.churches
+            : ["I", "K", "LJ", "UJ"]
+          : [effectiveChurch];
+
+      const churchRows = churchCodes.map((code: string) => {
+        const activeKids = data.members.filter(
+          (m) =>
+            m.assignedChurch === code &&
+            m.status !== MemberStatus.ARCHIVED &&
+            matchesScope(m, activeBranchId, data.settings?.organization) &&
+            !["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) &&
+            m.type !== MemberType.TEACHER,
+        ).length;
+        const sheps = data.members.filter(
+          (m) =>
+            m.assignedChurch === code &&
+            m.status !== MemberStatus.ARCHIVED &&
+            matchesScope(m, activeBranchId, data.settings?.organization) &&
+            (["Teacher", "Pastor", "Rev.", "Bishop", "Helper", "Volunteer"].includes(m.type) ||
+              m.type === MemberType.TEACHER),
+        ).length;
+        const cRecs = data.attendance
+          .filter(
+            (r) =>
+              r.churchId === code &&
+              isSundayAttendance(r) &&
+              matchesScope(r, activeBranchId, data.settings?.organization, data.members),
+          )
+          .sort((a, b) => b.date.localeCompare(a.date));
+        const latestAtt = cRecs[0]?.presentMemberIds?.length || 0;
+        const avgAtt =
+          cRecs.length > 0
+            ? cRecs.reduce((s, r) => s + (r.presentMemberIds?.length || 0), 0) / cRecs.length
+            : 0;
+        return {
+          church: code,
+          active_children: activeKids,
+          shepherds: sheps,
+          latest_attendance: latestAtt,
+          avg_attendance: Math.round(avgAtt * 10) / 10,
+        };
+      });
+
+      const attendanceRows = chronologicalForecastPoints
+        .slice(-100)
+        .reverse()
+        .map((p) => ({
+          date: p.dateStr,
+          church: effectiveChurch === "All" ? "All" : effectiveChurch,
+          total: p.total,
+          members: p.members,
+          fnf: p.fnf,
+          visitors: p.visitors,
+          shepherds: p.teachers,
+          lc_venue: "",
+        }));
+
+      await downloadPythonExcelWorkbook({
+        title: `CMD Analytics ${effectiveChurch === "All" ? "All Churches" : effectiveChurch}`,
+        scope_label: scopeLabel,
+        generated_date: new Date().toISOString().slice(0, 10),
+        summary_rows: [
+          { metric: "Scope", value: scopeLabel },
+          { metric: "Church Filter", value: effectiveChurch === "All" ? "All Churches" : effectiveChurch },
+          { metric: "Sessions Analyzed", value: String(chronologicalForecastPoints.length) },
+          ...(predictionModel
+            ? [
+                {
+                  metric: "Next Sunday Forecast",
+                  value: `${pyForecast ? pyForecast.next_sunday_expected : predictionModel.total.nextSunday} attendees`,
+                },
+                {
+                  metric: "Forecast Confidence",
+                  value: `${pyForecast ? pyForecast.confidence_pct : predictionModel.confidencePct}%`,
+                },
+              ]
+            : []),
+        ],
+        church_rows: churchRows,
+        attendance_rows: attendanceRows,
+      });
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
 
   return (
     <div className="space-y-6 pb-20 animate-in fade-in slide-in-from-bottom-4">
@@ -1472,14 +1612,29 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
                 <span className="px-2.5 py-1 rounded-full bg-white/10 text-indigo-200 text-[10px] font-bold">
                   {predictionModel.sampleCount} Sessions Analyzed
                 </span>
+                {pyForecast && (
+                  <span className="px-2.5 py-1 rounded-full bg-cyan-400/20 border border-cyan-300/40 text-cyan-100 text-[10px] font-extrabold">
+                    Python Holt-Winters Active
+                  </span>
+                )}
+                {pyStatus?.online && pyStatus.capabilities.excel_export && (
+                  <button
+                    type="button"
+                    onClick={handleExportStyledExcel}
+                    disabled={isExportingExcel}
+                    className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[10px] font-bold transition-colors disabled:opacity-50"
+                  >
+                    {isExportingExcel ? "Exporting..." : "Export Excel (.xlsx)"}
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-wrap items-baseline gap-3">
                 <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  Predicted: {predictionModel.total.nextSunday} Attendees
+                  Predicted: {pyForecast ? pyForecast.next_sunday_expected : predictionModel.total.nextSunday} Attendees
                 </h3>
                 <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-white/10 text-indigo-100">
-                  Range: {predictionModel.total.low}–{predictionModel.total.high}
+                  Range: {pyForecast ? `${pyForecast.next_sunday_lower}-${pyForecast.next_sunday_upper}` : `${predictionModel.total.low}-${predictionModel.total.high}`}
                 </span>
                 <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-400/20 text-amber-200 border border-amber-300/30">
                   Goal: {predictionModel.total.target}
@@ -1487,13 +1642,19 @@ const AnalyticsHub: React.FC<AnalyticsHubProps> = ({
               </div>
 
               <p className="text-xs sm:text-sm text-indigo-200/90 leading-relaxed">
-                {predictionModel.modelName} calibrated to your <strong className="text-white">{predictionModel.timeRange}</strong> window ({predictionModel.horizonWeeks}-week horizon, avg{" "}
-                <strong className="text-white">{predictionModel.total.horizonAvg}</strong>/Sunday, momentum{" "}
-                <strong className={predictionModel.weeklySlope >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                  {predictionModel.weeklySlope >= 0 ? "+" : ""}
-                  {predictionModel.weeklySlope}/wk
-                </strong>
-                ).
+                {pyForecast ? (
+                  pyForecast.summary_note
+                ) : (
+                  <>
+                    {predictionModel.modelName} calibrated to your <strong className="text-white">{predictionModel.timeRange}</strong> window ({predictionModel.horizonWeeks}-week horizon, avg{" "}
+                    <strong className="text-white">{predictionModel.total.horizonAvg}</strong>/Sunday, momentum{" "}
+                    <strong className={predictionModel.weeklySlope >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                      {predictionModel.weeklySlope >= 0 ? "+" : ""}
+                      {predictionModel.weeklySlope}/wk
+                    </strong>
+                    ).
+                  </>
+                )}
               </p>
             </div>
 

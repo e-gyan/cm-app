@@ -1,18 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { LineChart, Line, ResponsiveContainer } from "recharts";
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
 import { subscribeToData, loadData, getInstantData, markNotificationRead, clearNotifications, recordActivityNotification, flushPendingWrites, resetDemoData, clearAllCachedPii } from "./services/storageService";
+import { subscribeCoherence } from "./services/coherenceEngine";
 import { isDemoMode } from "./services/demoData";
 import { sanitizeUserForStorage } from "./services/securityService";
 import { verifyPasscode } from "./services/storageService";
 import { AppData, Church, Member, MemberStatus, MemberType, Role, Notification as AppNotification, ShareableComponentLink } from "./types";
-import Dashboard from "./components/Dashboard";
-import AttendanceTaker from "./components/AttendanceTaker";
-import ReportExport from "./components/ReportExport";
-import MembersList from "./components/MembersList";
-import Finances from "./components/Finances";
-import OutreachHub from "./components/OutreachHub";
-import AnalyticsHub from "./components/AnalyticsHub";
-import Settings from "./components/Settings"; // New Import
 import Login from "./components/Login";
 import { hasRoleFeature, hasRoleSubfeature } from "./lib/permissions";
 import { applyTheme } from "./lib/theme";
@@ -46,7 +38,6 @@ import {
 import { DEFAULT_SETTINGS } from "./constants";
 import { matchesScope, getScopeDisplayLabel, formatMemberDisplayName, getEffectiveChurchConfigs } from "./lib/teacherDivision";
 import { APP_VERSION } from "./version";
-import { ChangelogModal } from "./components/ChangelogModal";
 import { ModalPortal } from "./components/ModalPortal";
 import { SmoothHorizontalMenu } from "./components/SmoothHorizontalMenu";
 import { AppLogoSlot } from "./components/AppLogoSlot";
@@ -64,6 +55,77 @@ import {
   ActiveSuiteView,
 } from "./components/AppSuiteSwitcher";
 
+// Route-level lazy loaders (each major module loads as its own async chunk on demand)
+const loadDashboard = () => import("./components/Dashboard");
+const loadAttendanceTaker = () => import("./components/AttendanceTaker");
+const loadMembersList = () => import("./components/MembersList");
+const loadOutreachHub = () => import("./components/OutreachHub");
+const loadAnalyticsHub = () => import("./components/AnalyticsHub");
+const loadFinances = () => import("./components/Finances");
+const loadReportExport = () => import("./components/ReportExport");
+const loadSettings = () => import("./components/Settings");
+
+const Dashboard = lazy(loadDashboard);
+const AttendanceTaker = lazy(loadAttendanceTaker);
+const MembersList = lazy(loadMembersList);
+const OutreachHub = lazy(loadOutreachHub);
+const AnalyticsHub = lazy(loadAnalyticsHub);
+const Finances = lazy(loadFinances);
+const ReportExport = lazy(loadReportExport);
+const Settings = lazy(loadSettings);
+const ChangelogModal = lazy(() =>
+  import("./components/ChangelogModal").then((m) => ({ default: m.ChangelogModal })),
+);
+
+const ViewLoadingFallback: React.FC = () => (
+  <div className="w-full min-h-[300px] flex flex-col items-center justify-center gap-3 p-8 text-slate-400 animate-in fade-in duration-150">
+    <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shadow-xs border border-indigo-100">
+      <Loader2 size={20} className="animate-spin" />
+    </div>
+    <span className="text-xs font-bold tracking-wide text-slate-500">Loading module...</span>
+  </div>
+);
+
+/**
+ * Lightweight zero-dependency SVG sparkline for the header trend indicator.
+ * Avoids pulling Recharts/D3 into the root application chunk.
+ */
+const MiniTrendSparkline: React.FC<{ data: Array<{ count: number }> }> = ({ data }) => {
+  if (!data || data.length === 0) return null;
+  const width = 80;
+  const height = 28;
+  const pad = 3;
+  const values = data.map((d) => Number(d.count) || 0);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const span = maxVal - minVal || 1;
+  const points = values.map((v, idx) => {
+    const x =
+      values.length === 1
+        ? width / 2
+        : pad + (idx / (values.length - 1)) * (width - pad * 2);
+    const y = height - pad - ((v - minVal) / span) * (height - pad * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="w-full h-full overflow-visible"
+      aria-hidden="true"
+    >
+      <polyline
+        fill="none"
+        stroke="#4f46e5"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={points.join(" ")}
+      />
+    </svg>
+  );
+};
+
 enum View {
   DASHBOARD = "Dashboard",
   ATTENDANCE = "Attendance",
@@ -75,6 +137,35 @@ enum View {
   SETTINGS = "Settings", // New View Enum
 }
 
+const prefetchView = (view: View) => {
+  switch (view) {
+    case View.DASHBOARD:
+      loadDashboard().catch(() => {});
+      break;
+    case View.ATTENDANCE:
+      loadAttendanceTaker().catch(() => {});
+      break;
+    case View.MEMBERS:
+      loadMembersList().catch(() => {});
+      break;
+    case View.OUTREACH:
+      loadOutreachHub().catch(() => {});
+      break;
+    case View.ANALYTICS:
+      loadAnalyticsHub().catch(() => {});
+      break;
+    case View.FINANCES:
+      loadFinances().catch(() => {});
+      break;
+    case View.EXPORT:
+      loadReportExport().catch(() => {});
+      break;
+    case View.SETTINGS:
+      loadSettings().catch(() => {});
+      break;
+  }
+};
+
 const App: React.FC = () => {
   const [data, setData] = useState<AppData>(() => getInstantData());
   const [currentView, setCurrentView] = useState<View>(() => {
@@ -83,7 +174,7 @@ const App: React.FC = () => {
   });
 
   const [visitedViews, setVisitedViews] = useState<Set<View>>(
-    () => new Set(Object.values(View)),
+    () => new Set([currentView]),
   );
 
   // Exact Scroll Position Preservation across views and actions
@@ -604,6 +695,13 @@ const App: React.FC = () => {
       setSyncStatus("Cloud Synced");
     });
 
+    // Cross-component coherence listener: propagate any domain mutation across all views immediately
+    const unsubCoherence = subscribeCoherence((evt) => {
+      if (evt.data) {
+        setData(evt.data);
+      }
+    });
+
     // Reflect branch renames immediately in activeBranchId and currentUser across the whole UI
     const handleBranchRenamed = (evt: Event) => {
       const detail = (evt as CustomEvent<{ oldBranchId?: string; oldName?: string; newName?: string }>).detail;
@@ -626,6 +724,7 @@ const App: React.FC = () => {
     return () => {
       if (unsubscribeRealtime) unsubscribeRealtime();
       unsubData();
+      unsubCoherence();
       window.removeEventListener("branchRenamed", handleBranchRenamed);
     };
   }, []);
@@ -639,6 +738,31 @@ const App: React.FC = () => {
       sessionStorage.setItem("currentView", currentView);
     }
   }, [currentView, currentUser]);
+
+  // Rights-aware view coherence: if permissions or user role change and currentView is no longer permitted,
+  // smoothly redirect to the user's first allowed module.
+  useEffect(() => {
+    if (!currentUser) return;
+    const role = currentUser.role || "NONE";
+    if (role === "SUPER_ADMIN" || role === "ADMIN") return;
+    const orderedViews: View[] = [
+      View.DASHBOARD,
+      View.ATTENDANCE,
+      View.MEMBERS,
+      View.OUTREACH,
+      View.ANALYTICS,
+      View.FINANCES,
+      View.EXPORT,
+      View.SETTINGS,
+    ];
+    const isPermitted = hasRoleFeature(data.settings, role, currentView);
+    if (!isPermitted) {
+      const fallback = orderedViews.find((v) => hasRoleFeature(data.settings, role, v));
+      if (fallback && fallback !== currentView) {
+        setCurrentView(fallback);
+      }
+    }
+  }, [currentUser, currentView, data.settings?.permissions]);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
@@ -1422,7 +1546,9 @@ const App: React.FC = () => {
 
         {/* Locked Single Component Canvas */}
         <main className="flex-1 w-full max-w-7xl mx-auto p-3 sm:p-6">
-          {renderLockedDirectComponent()}
+          <Suspense fallback={<ViewLoadingFallback />}>
+            {renderLockedDirectComponent()}
+          </Suspense>
         </main>
       </div>
     );
@@ -1446,6 +1572,8 @@ const App: React.FC = () => {
   }) => (
     <button
       data-menu-id={view}
+      onMouseEnter={() => prefetchView(view)}
+      onTouchStart={() => prefetchView(view)}
       onClick={() => {
         setActiveSuiteApp("cm-app");
         setCurrentView(view);
@@ -1480,6 +1608,8 @@ const App: React.FC = () => {
   }) => (
     <button
       data-menu-id={view}
+      onMouseEnter={() => prefetchView(view)}
+      onTouchStart={() => prefetchView(view)}
       onClick={() => {
         setActiveSuiteApp("cm-app");
         setCurrentView(view);
@@ -2042,18 +2172,7 @@ const App: React.FC = () => {
                     </div>
                     {branchTrendData.length > 0 && (
                       <div className="h-8 w-20 hidden sm:block">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={branchTrendData}>
-                            <Line
-                              type="monotone"
-                              dataKey="count"
-                              stroke="#4f46e5"
-                              strokeWidth={2}
-                              dot={false}
-                              isAnimationActive={false}
-                            />
-                          </LineChart>
-                        </ResponsiveContainer>
+                        <MiniTrendSparkline data={branchTrendData} />
                       </div>
                     )}
                   </div>
@@ -2126,18 +2245,7 @@ const App: React.FC = () => {
                         </select>
                         {branchTrendData.length > 0 && (
                           <div className="h-8 w-20">
-                            <ResponsiveContainer width="100%" height="100%">
-                              <LineChart data={branchTrendData}>
-                                <Line
-                                  type="monotone"
-                                  dataKey="count"
-                                  stroke="#4f46e5"
-                                  strokeWidth={2}
-                                  dot={false}
-                                  isAnimationActive={false}
-                                />
-                              </LineChart>
-                            </ResponsiveContainer>
+                            <MiniTrendSparkline data={branchTrendData} />
                           </div>
                         )}
                       </div>
@@ -2236,124 +2344,126 @@ const App: React.FC = () => {
               className="relative"
               style={{ display: activeSuiteApp === "cm-app" ? "block" : "none" }}
             >
-              {showDashboard && visitedViews.has(View.DASHBOARD) && (
-                <div
-                  style={{
-                    display: currentView === View.DASHBOARD ? "block" : "none",
-                  }}
-                >
-                  <Dashboard
-                    data={data}
-                    activeChurch={activeChurch}
-                    currentUser={currentUser}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
-              {showAttendance && visitedViews.has(View.ATTENDANCE) && (
-                <div
-                  style={{
-                    display: currentView === View.ATTENDANCE ? "block" : "none",
-                  }}
-                >
-                  <AttendanceTaker
-                    data={data}
-                    onUpdate={refreshData}
-                    activeChurch={activeChurch}
-                    currentUser={currentUser}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
-              {showMembers && visitedViews.has(View.MEMBERS) && (
-                <div
-                  style={{
-                    display: currentView === View.MEMBERS ? "block" : "none",
-                  }}
-                >
-                  <MembersList
-                    data={data}
-                    onUpdate={refreshData}
-                    activeChurch={activeChurch}
-                    currentUser={currentUser}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
-              {showAnalytics && visitedViews.has(View.ANALYTICS) && (
-                <div
-                  style={{
-                    display: currentView === View.ANALYTICS ? "block" : "none",
-                  }}
-                >
-                  <AnalyticsHub
-                    data={data}
-                    activeChurch={activeChurch}
-                    currentUser={currentUser}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
-              {showOutreach && visitedViews.has(View.OUTREACH) && (
-                <div
-                  style={{
-                    display: currentView === View.OUTREACH ? "block" : "none",
-                  }}
-                >
-                  <OutreachHub
-                    data={data}
-                    onUpdate={refreshData}
-                    currentUser={currentUser}
-                    activeChurch={activeChurch}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
-              {showFinances && visitedViews.has(View.FINANCES) && (
-                <div
-                  style={{
-                    display: currentView === View.FINANCES ? "block" : "none",
-                  }}
-                >
-                  <Finances
-                    data={data}
-                    onUpdate={refreshData}
-                    activeChurch={activeChurch}
-                    currentUser={currentUser}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
-              {showReports && visitedViews.has(View.EXPORT) && (
-                <div
-                  style={{
-                    display: currentView === View.EXPORT ? "block" : "none",
-                  }}
-                >
-                  <ReportExport
-                    data={data}
-                    onUpdate={refreshData}
-                    activeChurch={activeChurch}
-                    currentUser={currentUser}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
-              {showSettings && visitedViews.has(View.SETTINGS) && (
-                <div
-                  style={{
-                    display: currentView === View.SETTINGS ? "block" : "none",
-                  }}
-                >
-                  <Settings
-                    data={data}
-                    onUpdate={refreshData}
-                    currentUser={currentUser}
-                    activeChurch={activeChurch}
-                    activeBranchId={activeBranchId}
-                  />
-                </div>
-              )}
+              <Suspense fallback={<ViewLoadingFallback />}>
+                {showDashboard && visitedViews.has(View.DASHBOARD) && (
+                  <div
+                    style={{
+                      display: currentView === View.DASHBOARD ? "block" : "none",
+                    }}
+                  >
+                    <Dashboard
+                      data={data}
+                      activeChurch={activeChurch}
+                      currentUser={currentUser}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+                {showAttendance && visitedViews.has(View.ATTENDANCE) && (
+                  <div
+                    style={{
+                      display: currentView === View.ATTENDANCE ? "block" : "none",
+                    }}
+                  >
+                    <AttendanceTaker
+                      data={data}
+                      onUpdate={refreshData}
+                      activeChurch={activeChurch}
+                      currentUser={currentUser}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+                {showMembers && visitedViews.has(View.MEMBERS) && (
+                  <div
+                    style={{
+                      display: currentView === View.MEMBERS ? "block" : "none",
+                    }}
+                  >
+                    <MembersList
+                      data={data}
+                      onUpdate={refreshData}
+                      activeChurch={activeChurch}
+                      currentUser={currentUser}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+                {showAnalytics && visitedViews.has(View.ANALYTICS) && (
+                  <div
+                    style={{
+                      display: currentView === View.ANALYTICS ? "block" : "none",
+                    }}
+                  >
+                    <AnalyticsHub
+                      data={data}
+                      activeChurch={activeChurch}
+                      currentUser={currentUser}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+                {showOutreach && visitedViews.has(View.OUTREACH) && (
+                  <div
+                    style={{
+                      display: currentView === View.OUTREACH ? "block" : "none",
+                    }}
+                  >
+                    <OutreachHub
+                      data={data}
+                      onUpdate={refreshData}
+                      currentUser={currentUser}
+                      activeChurch={activeChurch}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+                {showFinances && visitedViews.has(View.FINANCES) && (
+                  <div
+                    style={{
+                      display: currentView === View.FINANCES ? "block" : "none",
+                    }}
+                  >
+                    <Finances
+                      data={data}
+                      onUpdate={refreshData}
+                      activeChurch={activeChurch}
+                      currentUser={currentUser}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+                {showReports && visitedViews.has(View.EXPORT) && (
+                  <div
+                    style={{
+                      display: currentView === View.EXPORT ? "block" : "none",
+                    }}
+                  >
+                    <ReportExport
+                      data={data}
+                      onUpdate={refreshData}
+                      activeChurch={activeChurch}
+                      currentUser={currentUser}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+                {showSettings && visitedViews.has(View.SETTINGS) && (
+                  <div
+                    style={{
+                      display: currentView === View.SETTINGS ? "block" : "none",
+                    }}
+                  >
+                    <Settings
+                      data={data}
+                      onUpdate={refreshData}
+                      currentUser={currentUser}
+                      activeChurch={activeChurch}
+                      activeBranchId={activeBranchId}
+                    />
+                  </div>
+                )}
+              </Suspense>
             </div>
           </div>
         </div>
@@ -2416,11 +2526,15 @@ const App: React.FC = () => {
         </SmoothHorizontalMenu>
       </main>
 
-      {/* Release Notes / Changelog Modal */}
-      <ChangelogModal
-        isOpen={isChangelogOpen}
-        onClose={() => setIsChangelogOpen(false)}
-      />
+      {/* Release Notes / Changelog Modal (lazy-loaded only when opened) */}
+      {isChangelogOpen && (
+        <Suspense fallback={null}>
+          <ChangelogModal
+            isOpen={isChangelogOpen}
+            onClose={() => setIsChangelogOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* iOS / iPhone Add to Home Screen Guide Modal */}
       {showIosInstallModal && (

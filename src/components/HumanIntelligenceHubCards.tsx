@@ -12,6 +12,7 @@ import {
   AskCmdAnswer,
 } from "../services/humanIntelligenceService";
 import { updateMember } from "../services/storageService";
+import { resolveUserCapabilities } from "../services/coherenceEngine";
 import { formatMemberDisplayName, getBranchDisplayName } from "../lib/teacherDivision";
 import { ModalPortal } from "./ModalPortal";
 import {
@@ -50,17 +51,14 @@ export const HumanIntelligenceDashboardSection: React.FC<
   const [askAnswer, setAskAnswer] = useState<AskCmdAnswer | null>(null);
   const [showYoyPanel, setShowYoyPanel] = useState(false);
 
-  const isLeader = [
-    "ADMIN",
-    "SUPER_ADMIN",
-    "ZONAL_HEAD",
-    "BRANCH_COORDINATOR",
-    "DIRECTORATE_HEAD",
-  ].includes(currentUser.role || "");
+  const capabilities = useMemo(
+    () => resolveUserCapabilities(currentUser, data.settings),
+    [currentUser, data.settings],
+  );
 
   const sundayBrief = useMemo(
     () =>
-      hiCfg.pastoralCare.enableSundayBrief
+      capabilities.canViewHumanIntelligence && hiCfg.pastoralCare.enableSundayBrief
         ? computeSundayMorningBrief({
             data,
             activeChurch,
@@ -68,24 +66,24 @@ export const HumanIntelligenceDashboardSection: React.FC<
             currentUser,
           })
         : null,
-    [hiCfg.pastoralCare.enableSundayBrief, data, activeChurch, activeBranchId, currentUser],
+    [capabilities.canViewHumanIntelligence, hiCfg.pastoralCare.enableSundayBrief, data, activeChurch, activeBranchId, currentUser],
   );
 
   const shepherdCareAlerts = useMemo(
     () =>
-      isLeader && hiCfg.pastoralCare.enableBurnoutGuard
+      capabilities.canViewShepherdBurnoutGuard && hiCfg.pastoralCare.enableBurnoutGuard
         ? computeShepherdWellbeingInsights({
             data,
             activeChurch,
             activeBranchId,
           })
         : [],
-    [isLeader, hiCfg.pastoralCare.enableBurnoutGuard, data, activeChurch, activeBranchId],
+    [capabilities.canViewShepherdBurnoutGuard, hiCfg.pastoralCare.enableBurnoutGuard, data, activeChurch, activeBranchId],
   );
 
   const yoyFunnel = useMemo(
     () =>
-      hiCfg.leadershipForesight.enableYoyFunnel
+      capabilities.canViewYoyFunnel && hiCfg.leadershipForesight.enableYoyFunnel
         ? computeYoyDiscipleshipFunnel({
             data,
             activeChurch,
@@ -95,6 +93,7 @@ export const HumanIntelligenceDashboardSection: React.FC<
           })
         : null,
     [
+      capabilities.canViewYoyFunnel,
       hiCfg.leadershipForesight.enableYoyFunnel,
       hiCfg.leadershipForesight.compareBaseYear,
       hiCfg.leadershipForesight.compareTargetYear,
@@ -141,11 +140,13 @@ export const HumanIntelligenceDashboardSection: React.FC<
     );
   };
 
+  const canShowAskCmd = capabilities.canUseAskCmd && hiCfg.leadershipForesight.enableAskCmd;
   const hasAnySection =
-    Boolean(sundayBrief) ||
-    shepherdCareAlerts.length > 0 ||
-    hiCfg.leadershipForesight.enableAskCmd ||
-    Boolean(yoyFunnel);
+    capabilities.canViewHumanIntelligence &&
+    (Boolean(sundayBrief) ||
+      shepherdCareAlerts.length > 0 ||
+      canShowAskCmd ||
+      Boolean(yoyFunnel));
 
   if (!hasAnySection) return null;
 
@@ -169,7 +170,7 @@ export const HumanIntelligenceDashboardSection: React.FC<
               </div>
             </div>
 
-            {hiCfg.familyAndTransitions.enableParentSnapshot && (
+            {capabilities.canShareParentSnapshot && hiCfg.familyAndTransitions.enableParentSnapshot && (
               <button
                 type="button"
                 onClick={handleCopyParentSnapshot}
@@ -238,7 +239,7 @@ export const HumanIntelligenceDashboardSection: React.FC<
       )}
 
       {/* 2. ASK CMD NATURAL-LANGUAGE LEADERSHIP COPILOT + YOY FUNNEL */}
-      {(hiCfg.leadershipForesight.enableAskCmd || yoyFunnel) && (
+      {(canShowAskCmd || yoyFunnel) && (
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-5 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div>
@@ -268,7 +269,7 @@ export const HumanIntelligenceDashboardSection: React.FC<
             )}
           </div>
 
-          {hiCfg.leadershipForesight.enableAskCmd && (
+          {canShowAskCmd && (
             <div className="space-y-2.5">
               <form
                 onSubmit={(e) => {
@@ -398,7 +399,7 @@ export const HumanIntelligenceDashboardSection: React.FC<
                 Shepherd Care and Support Guard ({shepherdCareAlerts.length})
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Caring for the caregivers — shepherds who may appreciate encouragement or lighter follow-up load.
+                Caring for the caregivers: shepherds who may appreciate encouragement or a lighter follow-up load.
               </p>
             </div>
           </div>
@@ -436,6 +437,7 @@ export const HumanIntelligenceDashboardSection: React.FC<
 interface ChildJourneyTimelineModalProps {
   member: Member | null;
   data: AppData;
+  currentUser?: Member | null;
   onClose: () => void;
   onUpdate: () => void;
 }
@@ -443,14 +445,20 @@ interface ChildJourneyTimelineModalProps {
 export const ChildJourneyTimelineModal: React.FC<ChildJourneyTimelineModalProps> = ({
   member,
   data,
+  currentUser,
   onClose,
   onUpdate,
 }) => {
   const [pastoralNote, setPastoralNote] = useState(member?.pastoralCareNote || "");
   const [safetyNote, setSafetyNote] = useState(member?.safetyCareNote || "");
   const [photoConsent, setPhotoConsent] = useState(Boolean(member?.photoConsent));
-  const [savingNotes, setSavingNotes] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [copiedHandoff, setCopiedHandoff] = useState(false);
+  const capabilities = useMemo(
+    () => (currentUser ? resolveUserCapabilities(currentUser, data.settings) : null),
+    [currentUser, data.settings],
+  );
+  const canEditCareNotes = capabilities ? capabilities.canEditJourneyNotes : true;
 
   React.useEffect(() => {
     if (member) {
@@ -464,18 +472,16 @@ export const ChildJourneyTimelineModal: React.FC<ChildJourneyTimelineModalProps>
 
   const journey = computeWholeChildJourney(member, data);
 
-  const handleSaveCareContext = async () => {
-    setSavingNotes(true);
-    try {
-      await updateMember(member.id, {
-        pastoralCareNote: pastoralNote.trim(),
-        safetyCareNote: safetyNote.trim(),
-        photoConsent,
-      });
-      onUpdate();
-    } finally {
-      setSavingNotes(false);
-    }
+  const handleSaveCareContext = () => {
+    if (!canEditCareNotes) return;
+    updateMember(member.id, {
+      pastoralCareNote: pastoralNote.trim(),
+      safetyCareNote: safetyNote.trim(),
+      photoConsent,
+    }).catch(console.error);
+    onUpdate();
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1800);
   };
 
   const handleCopyTransitionHandoff = async () => {
@@ -494,7 +500,7 @@ export const ChildJourneyTimelineModal: React.FC<ChildJourneyTimelineModalProps>
         <div className="px-5 py-4 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h3 className="font-extrabold text-base text-slate-900 truncate">
-              Spiritual Journey — {member.name}
+              Spiritual Journey: {member.name}
             </h3>
             <p className="text-xs text-slate-500 truncate">
               {member.assignedChurch || "CM"} Church · Shepherd: {journey.assignedShepherdName} ·{" "}
@@ -559,24 +565,43 @@ export const ChildJourneyTimelineModal: React.FC<ChildJourneyTimelineModalProps>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={photoConsent}
-                  onChange={(e) => setPhotoConsent(e.target.checked)}
+                  disabled={!canEditCareNotes}
+                  onChange={(e) => {
+                    const nextVal = e.target.checked;
+                    setPhotoConsent(nextVal);
+                    if (canEditCareNotes) {
+                      updateMember(member.id, {
+                        pastoralCareNote: pastoralNote.trim(),
+                        safetyCareNote: safetyNote.trim(),
+                        photoConsent: nextVal,
+                      }).catch(console.error);
+                      onUpdate();
+                      setSavedNotice(true);
+                      setTimeout(() => setSavedNotice(false), 1600);
+                    }
+                  }}
                   className="rounded text-emerald-600"
                 />
                 <span>Parent photo and media consent granted</span>
               </label>
-              <button
-                type="button"
-                onClick={handleSaveCareContext}
-                disabled={savingNotes}
-                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold"
-              >
-                {savingNotes ? "Saving..." : "Save Care Note"}
-              </button>
+              {canEditCareNotes && (
+                <button
+                  type="button"
+                  onClick={handleSaveCareContext}
+                  className={`px-3.5 py-1.5 rounded-xl text-white text-xs font-bold transition-colors ${
+                    savedNotice
+                      ? "bg-emerald-600"
+                      : "bg-indigo-600 hover:bg-indigo-700"
+                  }`}
+                >
+                  {savedNotice ? "Saved Instantly" : "Save Care Note"}
+                </button>
+              )}
             </div>
           </div>
 

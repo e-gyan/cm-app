@@ -271,7 +271,7 @@ export const PastoralMessageDrafterModal: React.FC<PastoralMessageDrafterModalPr
             </a>
           ) : (
             <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl text-center">
-              No parent phone on file — copy message to send manually
+              No parent phone on file: copy message to send manually
             </span>
           )}
         </div>

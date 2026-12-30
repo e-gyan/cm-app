@@ -28,6 +28,39 @@ service cloud.firestore {
     //   - prayerSchedule: list (optional, max 2000)
     //   - lastUpdated: string|number|timestamp (optional)
     //
+    // Collection: appShards (Phase 2 partitioned storage)
+    // Document IDs & Schemas (strictly enforced; unknown shardIds rejected):
+    //   1. manifest:
+    //      - schemaVersion: number (required, == 2)
+    //      - memberBuckets: list (required, max 200)
+    //      - attendanceYears: list (required, max 100)
+    //      - financeYears: list (required, max 100)
+    //      - shardVersions: map (required, max 400 keys)
+    //      - updatedAt: number (required, >= 0)
+    //   2. settings:
+    //      - settings: map (required, max 200 keys)
+    //      - targets: map (optional, max 500 keys)
+    //      - updatedAt: number (required, >= 0)
+    //   3. members_{n} (matches ^members_[0-9]+$):
+    //      - members: list (required, max 500)
+    //      - bucketIndex: int (required, 0..500, matches shardId suffix)
+    //      - updatedAt: number (required, >= 0)
+    //   4. attendance_{year} (matches ^attendance_[0-9A-Za-z_-]{1,24}$):
+    //      - year: string (required, 1..24 chars, matches shardId suffix)
+    //      - attendance: list (required, max 2000)
+    //      - updatedAt: number (required, >= 0)
+    //   5. outreach:
+    //      - outreachSessions: list (required, max 3000)
+    //      - prayerSchedule: list (required, max 3000)
+    //      - updatedAt: number (required, >= 0)
+    //   6. finances_{year} (matches ^finances_[0-9A-Za-z_-]{1,24}$):
+    //      - year: string (required, 1..24 chars, matches shardId suffix)
+    //      - transactions: list (required, max 5000)
+    //      - updatedAt: number (required, >= 0)
+    //   7. notifications:
+    //      - notifications: list (required, max 500)
+    //      - updatedAt: number (required, >= 0)
+    //
     // Collection: branches
     // Document ID: {branchId}
     // Fields:
@@ -55,7 +88,14 @@ service cloud.firestore {
     //     lastActivationDate, vacationStartDate, vacationEndDate,
     //     assignedTeacherId, householdId, householdName: optional bounded strings
     //   - promotionHistory: list (optional, max 50)
+    //   - vacationPeriods: list (optional, max 100)
     //   - photoUrl: string (optional, https/http URL <= 2048 chars or safe image data URL <= 500000 chars)
+    //   - originalPhotoUrl: string (optional, empty or https/http URL <= 2048 chars)
+    //   - drivePhotoFileId: string (optional, 0..200 chars)
+    //   - drivePhotoSyncedAt: string (optional, 0..64 chars)
+    //   - photoConsent: bool (optional)
+    //   - safetyCareNote: string (optional, 0..500 chars)
+    //   - pastoralCareNote: string (optional, 0..500 chars)
     //   - addedAt: number (optional, immutable)
     //   - createdAt: timestamp|string (optional, immutable)
     //   - updatedAt: timestamp|string (optional)
@@ -73,6 +113,8 @@ service cloud.firestore {
     //   - punctualMemberIds: list (optional, max 1000)
     //   - serviceMap: map (optional, max 1000 keys)
     //   - attendanceType: string (optional, enum: SUNDAY|CELL)
+    //   - lcVenue: string (optional, 0..150 chars)
+    //   - lcVenueByMemberId: map (optional, max 1000 keys)
     //   - lastUpdated: number|string|timestamp (optional)
     //   - createdAt: timestamp|string (optional, immutable)
     //   - updatedAt: timestamp|string (optional)
@@ -329,6 +371,86 @@ service cloud.firestore {
               (data.lastUpdated is string && data.lastUpdated.size() <= 64));
     }
 
+    // Phase 2 Partitioned Storage Shard Validators (appShards/{shardId})
+    function isValidShardManifest(data) {
+      return hasOnlyAllowedFields([
+               'schemaVersion', 'memberBuckets', 'attendanceYears',
+               'financeYears', 'shardVersions', 'updatedAt'
+             ]) &&
+             hasRequiredFields([
+               'schemaVersion', 'memberBuckets', 'attendanceYears',
+               'financeYears', 'shardVersions', 'updatedAt'
+             ]) &&
+             data.schemaVersion is number && data.schemaVersion == 2 &&
+             isValidList(data.memberBuckets, 200) &&
+             isValidList(data.attendanceYears, 100) &&
+             isValidList(data.financeYears, 100) &&
+             data.shardVersions is map && data.shardVersions.size() <= 400 &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidShardSettings(data) {
+      return hasOnlyAllowedFields(['settings', 'targets', 'updatedAt']) &&
+             hasRequiredFields(['settings', 'updatedAt']) &&
+             data.settings is map && data.settings.size() <= 200 &&
+             (!('targets' in data) || (data.targets is map && data.targets.size() <= 500)) &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidShardMembersBucket(data, shardId) {
+      return hasOnlyAllowedFields(['members', 'bucketIndex', 'updatedAt']) &&
+             hasRequiredFields(['members', 'bucketIndex', 'updatedAt']) &&
+             isValidList(data.members, 500) &&
+             data.bucketIndex is int &&
+             data.bucketIndex >= 0 &&
+             data.bucketIndex <= 500 &&
+             shardId == 'members_' + string(data.bucketIndex) &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidShardAttendanceYear(data, shardId) {
+      return hasOnlyAllowedFields(['year', 'attendance', 'updatedAt']) &&
+             hasRequiredFields(['year', 'attendance', 'updatedAt']) &&
+             validStringLength('year', 1, 24) &&
+             shardId == 'attendance_' + data.year &&
+             isValidList(data.attendance, 2000) &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidShardOutreach(data) {
+      return hasOnlyAllowedFields(['outreachSessions', 'prayerSchedule', 'updatedAt']) &&
+             hasRequiredFields(['outreachSessions', 'prayerSchedule', 'updatedAt']) &&
+             isValidList(data.outreachSessions, 3000) &&
+             isValidList(data.prayerSchedule, 3000) &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidShardFinancesYear(data, shardId) {
+      return hasOnlyAllowedFields(['year', 'transactions', 'updatedAt']) &&
+             hasRequiredFields(['year', 'transactions', 'updatedAt']) &&
+             validStringLength('year', 1, 24) &&
+             shardId == 'finances_' + data.year &&
+             isValidList(data.transactions, 5000) &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidShardNotifications(data) {
+      return hasOnlyAllowedFields(['notifications', 'updatedAt']) &&
+             hasRequiredFields(['notifications', 'updatedAt']) &&
+             isValidList(data.notifications, 500) &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    function isValidAppShard(shardId, data) {
+      return (shardId == 'manifest' && isValidShardManifest(data)) ||
+             (shardId == 'settings' && isValidShardSettings(data)) ||
+             (shardId.matches('^members_[0-9]+$') && isValidShardMembersBucket(data, shardId)) ||
+             (shardId.matches('^attendance_[0-9A-Za-z_-]{1,24}$') && isValidShardAttendanceYear(data, shardId)) ||
+             (shardId == 'outreach' && isValidShardOutreach(data)) ||
+             (shardId.matches('^finances_[0-9A-Za-z_-]{1,24}$') && isValidShardFinancesYear(data, shardId)) ||
+             (shardId == 'notifications' && isValidShardNotifications(data));
+    }
+
     function isValidBranch(data, branchId) {
       return hasOnlyAllowedFields(['id', 'name', 'zoneId', 'churches', 'createdAt', 'updatedAt']) &&
              hasRequiredFields(['id', 'name', 'zoneId']) &&
@@ -347,7 +469,9 @@ service cloud.firestore {
                'address', 'gpsCoordinates', 'joinedDate', 'birthDate', 'passcode',
                'isAccessActive', 'transferPendingDate', 'promotionHistory',
                'lastActivationDate', 'vacationStartDate', 'vacationEndDate',
-               'assignedTeacherId', 'householdId', 'householdName', 'photoUrl',
+               'vacationPeriods', 'assignedTeacherId', 'householdId', 'householdName',
+               'photoUrl', 'originalPhotoUrl', 'drivePhotoFileId', 'drivePhotoSyncedAt',
+               'photoConsent', 'safetyCareNote', 'pastoralCareNote',
                'createdAt', 'updatedAt'
              ]) &&
              hasRequiredFields(['name', 'type', 'status']) &&
@@ -366,6 +490,7 @@ service cloud.firestore {
                'BRANCH_COORDINATOR', 'TEACHER', 'VOLUNTEER', 'NONE', ''
              ])) &&
              (!('isAccessActive' in data) || data.isAccessActive is bool) &&
+             (!('photoConsent' in data) || data.photoConsent is bool) &&
              (!('addedAt' in data) || data.addedAt is number) &&
              isValidOptionalString('previousType', 0, 40) &&
              isValidOptionalString('assignedChurch', 0, 40) &&
@@ -385,8 +510,14 @@ service cloud.firestore {
              isValidOptionalString('assignedTeacherId', 0, 128) &&
              isValidOptionalString('householdId', 0, 128) &&
              isValidOptionalString('householdName', 0, 150) &&
+             isValidOptionalString('safetyCareNote', 0, 500) &&
+             isValidOptionalString('pastoralCareNote', 0, 500) &&
+             isValidOptionalString('drivePhotoFileId', 0, 200) &&
+             isValidOptionalString('drivePhotoSyncedAt', 0, 64) &&
              (!('promotionHistory' in data) || isValidList(data.promotionHistory, 50)) &&
+             (!('vacationPeriods' in data) || isValidList(data.vacationPeriods, 100)) &&
              (!('photoUrl' in data) || data.photoUrl == '' || isValidUrl(data.photoUrl) || isValidImageDataUrl(data.photoUrl)) &&
+             (!('originalPhotoUrl' in data) || data.originalPhotoUrl == '' || isValidUrl(data.originalPhotoUrl)) &&
              isValidTimestampOrString(data, 'createdAt') &&
              isValidTimestampOrString(data, 'updatedAt');
     }
@@ -395,7 +526,8 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'id', 'date', 'churchId', 'branchId', 'zoneId', 'eventName',
                'presentMemberIds', 'punctualMemberIds', 'serviceMap',
-               'lastUpdated', 'attendanceType', 'createdAt', 'updatedAt'
+               'lastUpdated', 'attendanceType', 'lcVenue', 'lcVenueByMemberId',
+               'createdAt', 'updatedAt'
              ]) &&
              hasRequiredFields(['date', 'churchId', 'presentMemberIds']) &&
              (!('id' in data) || (data.id is string && data.id == recordId && data.id.size() >= 1 && data.id.size() <= 128)) &&
@@ -406,8 +538,10 @@ service cloud.firestore {
              (!('punctualMemberIds' in data) || isValidList(data.punctualMemberIds, 1000)) &&
              isValidOptionalString('zoneId', 0, 100) &&
              isValidOptionalString('eventName', 0, 150) &&
+             isValidOptionalString('lcVenue', 0, 150) &&
              (!('attendanceType' in data) || (data.attendanceType is string && data.attendanceType in ['SUNDAY', 'CELL'])) &&
              (!('serviceMap' in data) || (data.serviceMap is map && data.serviceMap.size() <= 1000)) &&
+             (!('lcVenueByMemberId' in data) || (data.lcVenueByMemberId is map && data.lcVenueByMemberId.size() <= 1000)) &&
              (!('lastUpdated' in data) || data.lastUpdated is number || data.lastUpdated is timestamp || (data.lastUpdated is string && data.lastUpdated.size() <= 64)) &&
              isValidTimestampOrString(data, 'createdAt') &&
              isValidTimestampOrString(data, 'updatedAt');
@@ -522,6 +656,18 @@ service cloud.firestore {
       allow update: if isAuthenticated() &&
                        hasValidRole() &&
                        isValidAppData(request.resource.data);
+      allow delete: if isAuthenticated() && isAdmin();
+    }
+
+    // Phase 2 partitioned application state shards
+    match /appShards/{shardId} {
+      allow read: if isAuthenticated() && hasValidRole();
+      allow create: if isAuthenticated() &&
+                       hasValidRole() &&
+                       isValidAppShard(shardId, request.resource.data);
+      allow update: if isAuthenticated() &&
+                       hasValidRole() &&
+                       isValidAppShard(shardId, request.resource.data);
       allow delete: if isAuthenticated() && isAdmin();
     }
 

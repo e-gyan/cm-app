@@ -590,7 +590,7 @@ export const computeAwardCandidatesForCategory = (params: {
             proofSummary:
               m.ageInYear !== null
                 ? `Age ${m.ageInYear} · Transitioning to ${m.nextChurchLabel}`
-                : "DOB missing — verify graduation age",
+                : "DOB missing: verify graduation age",
             secondaryDetail: `${m.attended}/${m.effectiveTotal} Sundays (${m.ratePct}%) · Shepherd: ${m.assignedShepherdName}`,
             assignedShepherdName: m.assignedShepherdName,
             existingAwardCount: awardsCountByMember.get(m.member.id) || 0,
@@ -625,7 +625,7 @@ export const generateAwardsCeremonyText = (params: {
 
   const enabledCategories = plan.categories.filter((c) => c.enabled);
   const lines: string[] = [];
-  lines.push(`*${churchLabel.toUpperCase()} — ${plan.year} YEAR-END CHRISTMAS AWARDS*`);
+  lines.push(`*${churchLabel.toUpperCase()} - ${plan.year} YEAR-END CHRISTMAS AWARDS*`);
   lines.push(`Total Awards Assigned: ${plan.assignments.length}`);
   lines.push("");
 

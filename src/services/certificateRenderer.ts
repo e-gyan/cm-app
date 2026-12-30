@@ -85,7 +85,7 @@ export const DEFAULT_CERTIFICATE_TEMPLATE: CertificateTemplateConfig = {
   branchHeaderOverride: "",
   headingText: "Certificate of Recognition",
   presentedSubtitle: "Presented with joy and gratitude to",
-  scriptureVerse: "Proverbs 22:6 — Train up a child in the way he should go.",
+  scriptureVerse: "Proverbs 22:6: Train up a child in the way he should go.",
   showDateStamp: true,
   dateStampText: "",
   showLeadershipSignature: true,

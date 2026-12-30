@@ -252,8 +252,8 @@ export const computeRetentionRadarAlerts = (params: {
       signals.push({
         type: "APPROACHING_THRESHOLD",
         label: nearInactive
-          ? `${consecutiveMissed}/${inactiveLimit} missed — nearing Not Active`
-          : `${consecutiveMissed}/${inconsistentLimit} missed — nearing Inconsistent`,
+          ? `${consecutiveMissed}/${inactiveLimit} missed (nearing Not Active)`
+          : `${consecutiveMissed}/${inconsistentLimit} missed (nearing Inconsistent)`,
       });
       score += nearInactive ? 45 : 28;
     } else if (
@@ -339,29 +339,29 @@ export const getLocalPastoralTemplate = (
 ): string => {
   const templates: Record<PastoralScenario, Record<PastoralTone, string>> = {
     MISSED_STREAK: {
-      WARM: `Hello [Parent], warm greetings from [Church] Children's Ministry! We have missed seeing [Child] over the past ${missedCount} Sundays and just wanted to check in to make sure your family is doing well. We look forward to welcoming [Child] back this Sunday! — [Shepherd]`,
-      CONCISE: `Hi [Parent], greetings from [Church]! We noticed [Child] has been away for ${missedCount} Sundays and wanted to check that all is well. Hope to see [Child] this Sunday! — [Shepherd]`,
-      PRAYERFUL: `Dear [Parent], grace and peace from [Church] Children's Ministry. We have missed [Child] over the last ${missedCount} Sundays and are lifting your family up in prayer. Please let us know if there is any way we can pray with or support you. Looking forward to seeing [Child] soon! — [Shepherd]`,
+      WARM: `Hello [Parent], warm greetings from [Church] Children's Ministry! We have missed seeing [Child] over the past ${missedCount} Sundays and just wanted to check in to make sure your family is doing well. We look forward to welcoming [Child] back this Sunday! - [Shepherd]`,
+      CONCISE: `Hi [Parent], greetings from [Church]! We noticed [Child] has been away for ${missedCount} Sundays and wanted to check that all is well. Hope to see [Child] this Sunday! - [Shepherd]`,
+      PRAYERFUL: `Dear [Parent], grace and peace from [Church] Children's Ministry. We have missed [Child] over the last ${missedCount} Sundays and are lifting your family up in prayer. Please let us know if there is any way we can pray with or support you. Looking forward to seeing [Child] soon! - [Shepherd]`,
     },
     FIRST_TIMER_WELCOME: {
-      WARM: `Hello [Parent], thank you so much for bringing [Child] to [Church] Children's Ministry! It was a joy having [Child] with us. We would love to welcome [Child] back this Sunday for another uplifting time of fellowship and learning. — [Shepherd]`,
-      CONCISE: `Hi [Parent], it was wonderful hosting [Child] at [Church]! We would love to see [Child] again this Sunday. Feel free to reach out if you have any questions. — [Shepherd]`,
-      PRAYERFUL: `Dear [Parent], we thank God for bringing [Child] to [Church] Children's Ministry! We are praying blessings over [Child] and your household, and we warmly invite [Child] to join us again this Sunday. — [Shepherd]`,
+      WARM: `Hello [Parent], thank you so much for bringing [Child] to [Church] Children's Ministry! It was a joy having [Child] with us. We would love to welcome [Child] back this Sunday for another uplifting time of fellowship and learning. - [Shepherd]`,
+      CONCISE: `Hi [Parent], it was wonderful hosting [Child] at [Church]! We would love to see [Child] again this Sunday. Feel free to reach out if you have any questions. - [Shepherd]`,
+      PRAYERFUL: `Dear [Parent], we thank God for bringing [Child] to [Church] Children's Ministry! We are praying blessings over [Child] and your household, and we warmly invite [Child] to join us again this Sunday. - [Shepherd]`,
     },
     POST_VACATION: {
-      WARM: `Hello [Parent], we hope your family had a refreshing break! Now that your vacation period has wrapped up, we wanted to warmly welcome [Child] back to [Church] Children's Ministry this Sunday. We have missed [Child]! — [Shepherd]`,
-      CONCISE: `Hi [Parent], hope you had a restful break! We look forward to welcoming [Child] back to [Church] this Sunday. — [Shepherd]`,
-      PRAYERFUL: `Dear [Parent], praying your family returned safely and refreshed from your time away. We have been keeping [Child] in our prayers and would be delighted to welcome [Child] back to [Church] this Sunday! — [Shepherd]`,
+      WARM: `Hello [Parent], we hope your family had a refreshing break! Now that your vacation period has wrapped up, we wanted to warmly welcome [Child] back to [Church] Children's Ministry this Sunday. We have missed [Child]! - [Shepherd]`,
+      CONCISE: `Hi [Parent], hope you had a restful break! We look forward to welcoming [Child] back to [Church] this Sunday. - [Shepherd]`,
+      PRAYERFUL: `Dear [Parent], praying your family returned safely and refreshed from your time away. We have been keeping [Child] in our prayers and would be delighted to welcome [Child] back to [Church] this Sunday! - [Shepherd]`,
     },
     SIBLING_CHECKIN: {
-      WARM: `Hello [Parent], warm greetings from [Church] Children's Ministry! We have missed seeing [Child] and the children over the past ${missedCount} Sundays and wanted to check in on the whole family. We hope everyone is doing great and look forward to seeing you all this Sunday! — [Shepherd]`,
-      CONCISE: `Hi [Parent], greetings from [Church]! We missed [Child] and the children for the last ${missedCount} Sundays and wanted to check that the family is well. Hope to see them this Sunday! — [Shepherd]`,
-      PRAYERFUL: `Dear [Parent], grace and peace to your household from [Church] Children's Ministry. We have missed [Child] and the children over the last ${missedCount} Sundays and are praying God's strength and blessing over your entire home. Let us know how we can support you! — [Shepherd]`,
+      WARM: `Hello [Parent], warm greetings from [Church] Children's Ministry! We have missed seeing [Child] and the children over the past ${missedCount} Sundays and wanted to check in on the whole family. We hope everyone is doing great and look forward to seeing you all this Sunday! - [Shepherd]`,
+      CONCISE: `Hi [Parent], greetings from [Church]! We missed [Child] and the children for the last ${missedCount} Sundays and wanted to check that the family is well. Hope to see them this Sunday! - [Shepherd]`,
+      PRAYERFUL: `Dear [Parent], grace and peace to your household from [Church] Children's Ministry. We have missed [Child] and the children over the last ${missedCount} Sundays and are praying God's strength and blessing over your entire home. Let us know how we can support you! - [Shepherd]`,
     },
     BIRTHDAY_GREETING: {
-      WARM: `Happy Birthday to [Child]! Warmest wishes from all of us at [Church] Children's Ministry. We are so grateful for the joy [Child] brings every Sunday and wish [Child] a wonderful year ahead! — [Shepherd]`,
-      CONCISE: `Happy Birthday [Child]! Wishing [Child] a joyful new year from everyone at [Church] Children's Ministry! — [Shepherd]`,
-      PRAYERFUL: `Happy Birthday [Child]! From all of us at [Church] Children's Ministry, we pray God's wisdom, grace, protection, and joy over [Child] in this new year of life. May [Child] continue to grow strong in faith! — [Shepherd]`,
+      WARM: `Happy Birthday to [Child]! Warmest wishes from all of us at [Church] Children's Ministry. We are so grateful for the joy [Child] brings every Sunday and wish [Child] a wonderful year ahead! - [Shepherd]`,
+      CONCISE: `Happy Birthday [Child]! Wishing [Child] a joyful new year from everyone at [Church] Children's Ministry! - [Shepherd]`,
+      PRAYERFUL: `Happy Birthday [Child]! From all of us at [Church] Children's Ministry, we pray God's wisdom, grace, protection, and joy over [Child] in this new year of life. May [Child] continue to grow strong in faith! - [Shepherd]`,
     },
   };
 

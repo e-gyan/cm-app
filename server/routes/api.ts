@@ -289,3 +289,225 @@ apiRouter.post("/drive/archive-photo", driveRateLimiter, async (req, res) => {
     res.status(502).json({ error: "Could not archive photo to Google Drive." });
   }
 });
+
+// =========================================================================
+// Phase 3: Optional Python FastAPI Compute Sidecar Proxy (`/api/py/*`)
+// =========================================================================
+
+const getPythonServiceUrl = (): string => {
+  return (process.env.PYTHON_SERVICE_URL || "").trim().replace(/\/+$/, "");
+};
+
+const getPythonServiceHeaders = (): Record<string, string> => {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  const secret = (process.env.PY_SERVICE_SECRET || "").trim();
+  if (secret) {
+    headers["X-Py-Service-Key"] = secret;
+  }
+  return headers;
+};
+
+const fetchWithTimeout = async (
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+// Probe Python sidecar availability and active capabilities (never exposes URL or secrets)
+apiRouter.get("/py/status", async (_req, res) => {
+  const pyUrl = getPythonServiceUrl();
+  if (!pyUrl) {
+    res.json({
+      configured: false,
+      online: false,
+      capabilities: {
+        forecasting: false,
+        excel_export: false,
+        pdf_certificates: false,
+        portrait_cutout: false,
+      },
+    });
+    return;
+  }
+
+  try {
+    const upstream = await fetchWithTimeout(`${pyUrl}/health`, { method: "GET" }, 2500);
+    if (!upstream.ok) {
+      res.json({
+        configured: true,
+        online: false,
+        capabilities: {
+          forecasting: false,
+          excel_export: false,
+          pdf_certificates: false,
+          portrait_cutout: false,
+        },
+      });
+      return;
+    }
+    const payload: any = await upstream.json();
+    res.json({
+      configured: true,
+      online: Boolean(payload?.ok),
+      version: payload?.version || "",
+      pythonVersion: payload?.python_version || "",
+      capabilities: payload?.capabilities || {
+        forecasting: true,
+        excel_export: false,
+        pdf_certificates: false,
+        portrait_cutout: false,
+      },
+    });
+  } catch {
+    res.json({
+      configured: true,
+      online: false,
+      capabilities: {
+        forecasting: false,
+        excel_export: false,
+        pdf_certificates: false,
+        portrait_cutout: false,
+      },
+    });
+  }
+});
+
+// Zero-PII Seasonal Attendance Forecast proxy
+apiRouter.post("/py/forecast", async (req, res) => {
+  const pyUrl = getPythonServiceUrl();
+  if (!pyUrl) {
+    res.status(503).json({ fallback: true, error: "Python sidecar not configured." });
+    return;
+  }
+
+  const rawPoints = Array.isArray(req.body?.points) ? req.body.points : [];
+  if (rawPoints.length === 0 || rawPoints.length > 520) {
+    res.status(400).json({ error: "Invalid forecast series." });
+    return;
+  }
+
+  // Strictly whitelist numeric/date fields so ZERO PII can ever cross to the sidecar
+  const sanitizedPoints = rawPoints.map((p: any) => ({
+    date: String(p?.date || "").slice(0, 20),
+    total: Math.max(0, Math.min(100000, Math.round(Number(p?.total) || 0))),
+    members: Math.max(0, Math.min(100000, Math.round(Number(p?.members) || 0))),
+    fnf: Math.max(0, Math.min(100000, Math.round(Number(p?.fnf) || 0))),
+    visitors: Math.max(0, Math.min(100000, Math.round(Number(p?.visitors) || 0))),
+    teachers: Math.max(0, Math.min(100000, Math.round(Number(p?.teachers) || 0))),
+  }));
+
+  const horizonWeeks = Math.max(1, Math.min(26, Math.round(Number(req.body?.horizon_weeks) || 8)));
+  const churchLabel = String(req.body?.church_label || "CM").slice(0, 40);
+
+  try {
+    const upstream = await fetchWithTimeout(
+      `${pyUrl}/forecast/attendance`,
+      {
+        method: "POST",
+        headers: getPythonServiceHeaders(),
+        body: JSON.stringify({
+          points: sanitizedPoints,
+          horizon_weeks: horizonWeeks,
+          church_label: churchLabel,
+        }),
+      },
+      4500,
+    );
+    if (!upstream.ok) {
+      res.status(503).json({ fallback: true, error: "Python forecast service unavailable." });
+      return;
+    }
+    const result = await upstream.json();
+    res.json(result);
+  } catch {
+    res.status(503).json({ fallback: true, error: "Python forecast request timed out." });
+  }
+});
+
+// Multi-Sheet Styled Excel (.xlsx) Workbook proxy
+apiRouter.post("/py/export-excel", async (req, res) => {
+  const pyUrl = getPythonServiceUrl();
+  if (!pyUrl) {
+    res.status(503).json({ fallback: true, error: "Python sidecar not configured." });
+    return;
+  }
+
+  try {
+    const upstream = await fetchWithTimeout(
+      `${pyUrl}/export/excel`,
+      {
+        method: "POST",
+        headers: getPythonServiceHeaders(),
+        body: JSON.stringify(req.body || {}),
+      },
+      12000,
+    );
+    if (!upstream.ok) {
+      res.status(upstream.status === 501 ? 501 : 503).json({
+        fallback: true,
+        error: "Python Excel generator unavailable.",
+      });
+      return;
+    }
+    const arrBuf = await upstream.arrayBuffer();
+    const disp =
+      upstream.headers.get("content-disposition") ||
+      'attachment; filename="CMD_Report.xlsx"';
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader("Content-Disposition", disp);
+    res.send(Buffer.from(arrBuf));
+  } catch {
+    res.status(503).json({ fallback: true, error: "Python Excel export failed." });
+  }
+});
+
+// Fast Server-Side Portrait Background Cutout proxy (optional rembg)
+apiRouter.post("/py/cutout", async (req, res) => {
+  const pyUrl = getPythonServiceUrl();
+  if (!pyUrl) {
+    res.status(503).json({ fallback: true, error: "Python sidecar not configured." });
+    return;
+  }
+
+  const imageDataUrl = req.body?.image_data_url;
+  if (typeof imageDataUrl !== "string" || !imageDataUrl.startsWith("data:image/")) {
+    res.status(400).json({ error: "Invalid image data URL." });
+    return;
+  }
+
+  try {
+    const upstream = await fetchWithTimeout(
+      `${pyUrl}/media/cutout`,
+      {
+        method: "POST",
+        headers: getPythonServiceHeaders(),
+        body: JSON.stringify({ image_data_url: imageDataUrl }),
+      },
+      10000,
+    );
+    if (!upstream.ok) {
+      res.status(upstream.status === 501 ? 501 : 503).json({
+        fallback: true,
+        error: "Python cutout unavailable.",
+      });
+      return;
+    }
+    const result = await upstream.json();
+    res.json(result);
+  } catch {
+    res.status(503).json({ fallback: true, error: "Python cutout timed out." });
+  }
+});

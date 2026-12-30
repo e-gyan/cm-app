@@ -8,23 +8,37 @@ import {
   regroupFnfAndFirstTimers,
   getEffectiveStatusAutomationConfig,
   applyStatusAutomationRulesNow,
+  computeStorageArchitectureHealth,
+  migrateToPartitionedShardsNow,
 } from "../services/storageService";
 import {
   getDriveArchiveStatus,
   syncExistingDbPhotosToDrive,
   DriveArchiveStatusResponse,
 } from "../services/driveArchiveClient";
+import {
+  getPythonComputeStatus,
+  PythonServiceStatus,
+} from "../services/pythonBridgeClient";
 import { getEffectiveRoleCategories, getEffectiveChurchConfigs } from "../lib/teacherDivision";
 import { hasRoleSubfeature } from "../lib/permissions";
 import { doc, getDoc } from "firebase/firestore";
 import { db, loginWithGoogle } from "../services/firebase";
 import { APP_VERSION, APP_RELEASE_NAME } from "../version";
-import { ChangelogModal } from "./ChangelogModal";
-import { ShepherdAllocationManager } from "./ShepherdAllocationManager";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
-import { CertificateDesignerPanel } from "./CertificateDesignerPanel";
 import { AppLogoSlot } from "./AppLogoSlot";
+import { SmoothNumberInput, SmoothTextInput } from "./SmoothInputs";
 import { getEffectiveHumanIntelligenceConfig } from "../services/humanIntelligenceService";
+
+const ChangelogModal = React.lazy(() =>
+  import("./ChangelogModal").then((m) => ({ default: m.ChangelogModal })),
+);
+const ShepherdAllocationManager = React.lazy(() =>
+  import("./ShepherdAllocationManager").then((m) => ({ default: m.ShepherdAllocationManager })),
+);
+const CertificateDesignerPanel = React.lazy(() =>
+  import("./CertificateDesignerPanel").then((m) => ({ default: m.CertificateDesignerPanel })),
+);
 import {
   Settings as SettingsIcon,
   Cloud,
@@ -155,6 +169,20 @@ const Settings: React.FC<SettingsProps> = ({
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
   const [isRegrouping, setIsRegrouping] = useState(false);
   const [isApplyingStatusRules, setIsApplyingStatusRules] = useState(false);
+  const [isMigratingShards, setIsMigratingShards] = useState(false);
+  const [pythonSidecarStatus, setPythonSidecarStatus] = useState<PythonServiceStatus | null>(null);
+  const [isCheckingPython, setIsCheckingPython] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== "CLOUD") return;
+    let active = true;
+    getPythonComputeStatus().then((st) => {
+      if (active) setPythonSidecarStatus(st);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   const [duplicateRecords, setDuplicateRecords] = useState<{
     date: string;
@@ -642,13 +670,13 @@ const Settings: React.FC<SettingsProps> = ({
       ...updates,
     };
     setLocalSettings(updated);
+    setStatusMsg({
+      type: "success",
+      text: "Saved instantly.",
+    });
+    setTimeout(() => setStatusMsg(null), 2200);
     try {
       await updateSettings(updated);
-      setStatusMsg({
-        type: "success",
-        text: "Settings saved.",
-      });
-      setTimeout(() => setStatusMsg(null), 3500);
       onUpdate();
     } catch (e: any) {
       console.error("Save component settings error:", e);
@@ -723,23 +751,20 @@ const Settings: React.FC<SettingsProps> = ({
     ];
 
     return (
-      <div className="space-y-6">
-        <div className="border-b border-slate-100 pb-4 space-y-3">
+      <div className="space-y-5 min-w-0 max-w-full">
+        <div className="border-b border-slate-100 pb-4 space-y-3 min-w-0">
           <div>
-            <h3 className="font-extrabold text-lg text-slate-800 flex items-center gap-2">
-              <Layers className="text-indigo-600" size={22} />
-              Components and Attendance
+            <h3 className="font-extrabold text-base sm:text-lg text-slate-800 flex items-center gap-2">
+              <Layers className="text-indigo-600 shrink-0" size={20} />
+              <span>Components and Attendance</span>
             </h3>
             <p className="text-xs text-slate-500 font-medium mt-1">
               Jump directly to any policy, link, archive, or notification module.
             </p>
           </div>
 
-          <SmoothHorizontalMenu
-            storageKey="settings_components_subnav"
-            activeId={activeComponentSection}
-            className="flex items-center gap-1.5 pb-1"
-          >
+          {/* Mobile: Clean wrapping 2-column grid (zero horizontal overflow) */}
+          <div className="grid grid-cols-2 gap-1.5 sm:hidden">
             {componentSections.map((sec) => {
               const IconComp = sec.icon;
               const isAct = activeComponentSection === sec.id;
@@ -747,20 +772,49 @@ const Settings: React.FC<SettingsProps> = ({
                 <button
                   key={sec.id}
                   type="button"
-                  data-menu-id={sec.id}
                   onClick={() => handleSelectComponentSection(sec.id)}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border shrink-0 ${
+                  className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-bold transition-all border min-w-0 ${
                     isAct
                       ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                      : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700"
                   }`}
                 >
-                  <IconComp size={14} />
-                  <span>{sec.label}</span>
+                  <IconComp size={13} className="shrink-0" />
+                  <span className="truncate">{sec.label}</span>
                 </button>
               );
             })}
-          </SmoothHorizontalMenu>
+          </div>
+
+          {/* Tablet and Desktop: Smooth Horizontal Menu */}
+          <div className="hidden sm:block min-w-0">
+            <SmoothHorizontalMenu
+              storageKey="settings_components_subnav"
+              activeId={activeComponentSection}
+              className="flex items-center gap-1.5 pb-1"
+            >
+              {componentSections.map((sec) => {
+                const IconComp = sec.icon;
+                const isAct = activeComponentSection === sec.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    data-menu-id={sec.id}
+                    onClick={() => handleSelectComponentSection(sec.id)}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border shrink-0 ${
+                      isAct
+                        ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                        : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200"
+                    }`}
+                  >
+                    <IconComp size={14} />
+                    <span>{sec.label}</span>
+                  </button>
+                );
+              })}
+            </SmoothHorizontalMenu>
+          </div>
         </div>
 
         {/* 1. First Timers and FNFs Policy */}
@@ -1475,14 +1529,12 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Attendances to FNF (Active)
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={1}
                         max={20}
+                        fallback={2}
                         value={autoCfg.firstTimerToFnfCount}
-                        onChange={(e) =>
-                          updateAutoCfg({ firstTimerToFnfCount: Math.max(1, parseInt(e.target.value, 10) || 2) })
-                        }
+                        onChange={(val) => updateAutoCfg({ firstTimerToFnfCount: val })}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -1490,14 +1542,12 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Missed Sundays → Inconsistent
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={1}
                         max={30}
+                        fallback={5}
                         value={autoCfg.firstTimerMissedInconsistent}
-                        onChange={(e) =>
-                          updateAutoCfg({ firstTimerMissedInconsistent: Math.max(1, parseInt(e.target.value, 10) || 5) })
-                        }
+                        onChange={(val) => updateAutoCfg({ firstTimerMissedInconsistent: val })}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -1514,14 +1564,12 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Sunday Attendances → Active
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={1}
                         max={30}
+                        fallback={5}
                         value={autoCfg.fnfActiveCount}
-                        onChange={(e) =>
-                          updateAutoCfg({ fnfActiveCount: Math.max(1, parseInt(e.target.value, 10) || 5) })
-                        }
+                        onChange={(val) => updateAutoCfg({ fnfActiveCount: val })}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -1529,14 +1577,12 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Total Attendances → Member (Active)
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={2}
                         max={52}
+                        fallback={10}
                         value={autoCfg.fnfToMemberCount}
-                        onChange={(e) =>
-                          updateAutoCfg({ fnfToMemberCount: Math.max(2, parseInt(e.target.value, 10) || 10) })
-                        }
+                        onChange={(val) => updateAutoCfg({ fnfToMemberCount: val })}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -1553,14 +1599,12 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Missed Sundays → Inconsistent
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={1}
                         max={52}
+                        fallback={8}
                         value={autoCfg.memberMissedInconsistent}
-                        onChange={(e) =>
-                          updateAutoCfg({ memberMissedInconsistent: Math.max(1, parseInt(e.target.value, 10) || 8) })
-                        }
+                        onChange={(val) => updateAutoCfg({ memberMissedInconsistent: val })}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -1568,14 +1612,12 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="text-[11px] font-bold text-slate-600 block mb-1">
                         Missed Sundays → Not Active
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={2}
                         max={52}
+                        fallback={15}
                         value={autoCfg.memberMissedNotActive}
-                        onChange={(e) =>
-                          updateAutoCfg({ memberMissedNotActive: Math.max(2, parseInt(e.target.value, 10) || 15) })
-                        }
+                        onChange={(val) => updateAutoCfg({ memberMissedNotActive: val })}
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -1688,12 +1730,11 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         Shepherd Brief Heading
                       </label>
-                      <input
-                        type="text"
+                      <SmoothTextInput
                         value={hiCfg.pastoralCare.briefGreetingTitle}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateHi({
-                            pastoralCare: { ...hiCfg.pastoralCare, briefGreetingTitle: e.target.value },
+                            pastoralCare: { ...hiCfg.pastoralCare, briefGreetingTitle: val },
                           })
                         }
                         className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800"
@@ -1703,16 +1744,16 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         Max Children / Shepherd
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={3}
                         max={40}
+                        fallback={12}
                         value={hiCfg.pastoralCare.maxChildrenPerShepherd}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateHi({
                             pastoralCare: {
                               ...hiCfg.pastoralCare,
-                              maxChildrenPerShepherd: Math.max(3, Number(e.target.value) || 12),
+                              maxChildrenPerShepherd: val,
                             },
                           })
                         }
@@ -1723,16 +1764,16 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         Shepherd Care Check-In (Missed)
                       </label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={1}
                         max={12}
+                        fallback={3}
                         value={hiCfg.pastoralCare.shepherdMissedAlertCount}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateHi({
                             pastoralCare: {
                               ...hiCfg.pastoralCare,
-                              shepherdMissedAlertCount: Math.max(1, Number(e.target.value) || 3),
+                              shepherdMissedAlertCount: val,
                             },
                           })
                         }
@@ -1895,14 +1936,13 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         This Week's Lesson Theme (Parent Snapshot)
                       </label>
-                      <input
-                        type="text"
+                      <SmoothTextInput
                         value={hiCfg.familyAndTransitions.weeklyLessonTheme}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateHi({
                             familyAndTransitions: {
                               ...hiCfg.familyAndTransitions,
-                              weeklyLessonTheme: e.target.value,
+                              weeklyLessonTheme: val,
                             },
                           })
                         }
@@ -1913,14 +1953,13 @@ const Settings: React.FC<SettingsProps> = ({
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         Weekly Memory Verse
                       </label>
-                      <input
-                        type="text"
+                      <SmoothTextInput
                         value={hiCfg.familyAndTransitions.weeklyMemoryVerse}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateHi({
                             familyAndTransitions: {
                               ...hiCfg.familyAndTransitions,
-                              weeklyMemoryVerse: e.target.value,
+                              weeklyMemoryVerse: val,
                             },
                           })
                         }
@@ -1978,16 +2017,16 @@ const Settings: React.FC<SettingsProps> = ({
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">Base Year</label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={2020}
                         max={2035}
+                        fallback={new Date().getFullYear() - 1}
                         value={hiCfg.leadershipForesight.compareBaseYear}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateHi({
                             leadershipForesight: {
                               ...hiCfg.leadershipForesight,
-                              compareBaseYear: Number(e.target.value) || new Date().getFullYear() - 1,
+                              compareBaseYear: val,
                             },
                           })
                         }
@@ -1997,16 +2036,16 @@ const Settings: React.FC<SettingsProps> = ({
 
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">Target Year</label>
-                      <input
-                        type="number"
+                      <SmoothNumberInput
                         min={2020}
                         max={2035}
+                        fallback={new Date().getFullYear()}
                         value={hiCfg.leadershipForesight.compareTargetYear}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateHi({
                             leadershipForesight: {
                               ...hiCfg.leadershipForesight,
-                              compareTargetYear: Number(e.target.value) || new Date().getFullYear(),
+                              compareTargetYear: val,
                             },
                           })
                         }
@@ -2022,15 +2061,23 @@ const Settings: React.FC<SettingsProps> = ({
 
         {/* Dynamic Certificate Designer Studio */}
         {showCompSec("CERT_STUDIO") && (
-          <CertificateDesignerPanel
-            settings={localSettings}
-            sampleBranchName={
-              localSettings.organization?.zones?.[0]?.branches?.[0]?.name || "Your Branch Name"
+          <React.Suspense
+            fallback={
+              <div className="p-8 text-center text-xs font-bold text-slate-400">
+                Loading Certificate Studio...
+              </div>
             }
-            onSaveDesign={(nextDesign) => {
-              applyComponentSetting({ certificateDesign: nextDesign });
-            }}
-          />
+          >
+            <CertificateDesignerPanel
+              settings={localSettings}
+              sampleBranchName={
+                localSettings.organization?.zones?.[0]?.branches?.[0]?.name || "Your Branch Name"
+              }
+              onSaveDesign={(nextDesign) => {
+                applyComponentSetting({ certificateDesign: nextDesign });
+              }}
+            />
+          </React.Suspense>
         )}
 
         {/* Church Direct Access Links (Constant Shareable Component URLs) */}
@@ -3123,9 +3170,9 @@ const Settings: React.FC<SettingsProps> = ({
   }, [visibleSettingsTabs, activeTab]);
 
   return (
-    <div className="pb-20 space-y-6 animate-in fade-in slide-in-from-bottom-4">
+    <div className="pb-20 space-y-5 animate-in fade-in slide-in-from-bottom-4 w-full max-w-full overflow-x-hidden">
       {/* Header */}
-      <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
+      <div className="bg-white p-4 sm:p-6 rounded-3xl shadow-sm border border-slate-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
         <div>
           <h2 className="text-xl font-extrabold text-slate-800 flex items-center gap-2">
             <SettingsIcon size={24} className="text-slate-400" /> Settings and
@@ -3319,10 +3366,10 @@ const Settings: React.FC<SettingsProps> = ({
         </div>
 
         {/* Content Area */}
-        <div className={`col-span-1 ${isSettingsMenuCollapsed ? "md:col-span-11" : "md:col-span-9"} bg-white p-6 rounded-3xl shadow-sm border border-slate-100 min-h-[400px] transition-all duration-300`}>
+        <div className={`col-span-1 min-w-0 w-full max-w-full overflow-x-hidden ${isSettingsMenuCollapsed ? "md:col-span-11" : "md:col-span-9"} bg-white p-3.5 sm:p-6 rounded-3xl shadow-sm border border-slate-100 min-h-[400px] transition-all duration-300`}>
           {/* GENERAL TAB */}
           {activeTab === "GENERAL"&& (
-            <div className="space-y-6">
+            <div className="space-y-6 min-w-0">
               <h3 className="font-bold text-lg text-slate-800">
                 Feature Toggles
               </h3>
@@ -3348,16 +3395,15 @@ const Settings: React.FC<SettingsProps> = ({
 
               <div className="space-y-4">
                 {selectedConfigChurch === "UJ" && (
-                  <label className="flex items-center justify-between p-4 bg-slate-50 rounded-xl cursor-pointer">
-                    <span className="font-medium text-slate-700">
+                  <label className="flex items-center justify-between p-4 bg-slate-50 rounded-xl cursor-pointer gap-3">
+                    <span className="font-medium text-sm text-slate-700">
                       Enable Punctuality Tracking (UJ Church Only)
                     </span>
                     <input
                       type="checkbox"
                       checked={localSettings.features?.[selectedConfigChurch]?.punctuality ?? false}
                       onChange={(e) =>
-                        setLocalSettings({
-                          ...localSettings,
+                        applyComponentSetting({
                           features: {
                             ...localSettings.features,
                             [selectedConfigChurch]: {
@@ -3367,21 +3413,20 @@ const Settings: React.FC<SettingsProps> = ({
                           },
                         })
                       }
-                      className="w-5 h-5 text-indigo-600 rounded focus:ring-indigo-500"
+                      className="w-5 h-5 text-indigo-600 rounded focus:ring-indigo-500 shrink-0"
                     />
                   </label>
                 )}
 
-                <label className="flex items-center justify-between p-4 bg-slate-50 rounded-xl cursor-pointer">
-                  <span className="font-medium text-slate-700">
+                <label className="flex items-center justify-between p-4 bg-slate-50 rounded-xl cursor-pointer gap-3">
+                  <span className="font-medium text-sm text-slate-700">
                     Enable Outreach Module
                   </span>
                   <input
                     type="checkbox"
                     checked={localSettings.features?.[selectedConfigChurch]?.outreach ?? false}
                     onChange={(e) =>
-                      setLocalSettings({
-                        ...localSettings,
+                      applyComponentSetting({
                         features: {
                           ...localSettings.features,
                           [selectedConfigChurch]: {
@@ -3391,7 +3436,7 @@ const Settings: React.FC<SettingsProps> = ({
                         },
                       })
                     }
-                    className="w-5 h-5 text-indigo-600 rounded focus:ring-indigo-500"
+                    className="w-5 h-5 text-indigo-600 rounded focus:ring-indigo-500 shrink-0"
                   />
                 </label>
               </div>
@@ -3412,12 +3457,20 @@ const Settings: React.FC<SettingsProps> = ({
 
           {/* ALLOCATIONS TAB */}
           {activeTab === "ALLOCATIONS" && (
-            <ShepherdAllocationManager
-              data={data}
-              onUpdate={onUpdate}
-              currentUser={currentUser}
-              activeBranchId={activeBranchId}
-            />
+            <React.Suspense
+              fallback={
+                <div className="p-8 text-center text-xs font-bold text-slate-400">
+                  Loading Shepherd Allocations...
+                </div>
+              }
+            >
+              <ShepherdAllocationManager
+                data={data}
+                onUpdate={onUpdate}
+                currentUser={currentUser}
+                activeBranchId={activeBranchId}
+              />
+            </React.Suspense>
           )}
 
           {/* CHURCHES TAB */}
@@ -3603,15 +3656,15 @@ const Settings: React.FC<SettingsProps> = ({
                               </div>
                               <div className="col-span-1 sm:col-span-2">
                                 <label className="text-[10px] font-bold text-slate-500 block mb-1">Min Age</label>
-                                <input
-                                  type="number"
+                                <SmoothNumberInput
                                   min={0}
                                   max={25}
+                                  fallback={0}
                                   value={editingChurchDraft.minAge}
-                                  onChange={(e) =>
+                                  onChange={(val) =>
                                     setEditingChurchDraft({
                                       ...editingChurchDraft,
-                                      minAge: parseInt(e.target.value, 10) || 0,
+                                      minAge: val,
                                     })
                                   }
                                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
@@ -3619,15 +3672,15 @@ const Settings: React.FC<SettingsProps> = ({
                               </div>
                               <div className="col-span-1 sm:col-span-2">
                                 <label className="text-[10px] font-bold text-slate-500 block mb-1">Max Age</label>
-                                <input
-                                  type="number"
+                                <SmoothNumberInput
                                   min={1}
                                   max={30}
+                                  fallback={1}
                                   value={editingChurchDraft.maxAge}
-                                  onChange={(e) =>
+                                  onChange={(val) =>
                                     setEditingChurchDraft({
                                       ...editingChurchDraft,
-                                      maxAge: parseInt(e.target.value, 10) || 1,
+                                      maxAge: val,
                                     })
                                   }
                                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none"
@@ -4738,14 +4791,12 @@ const Settings: React.FC<SettingsProps> = ({
                                     <option key={mn} value={idx + 1}>{mn}</option>
                                   ))}
                                 </select>
-                                <input
-                                  type="number"
+                                <SmoothNumberInput
                                   min={1}
                                   max={31}
+                                  fallback={1}
                                   value={sched.startDay}
-                                  onChange={(e) =>
-                                    updateSched({ startDay: Math.max(1, Math.min(31, Number(e.target.value) || 1)) })
-                                  }
+                                  onChange={(val) => updateSched({ startDay: val })}
                                   className="w-12 px-1.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-center text-slate-800"
                                 />
                                 <span className="text-[11px] font-bold text-slate-500 ml-1">To:</span>
@@ -4758,23 +4809,20 @@ const Settings: React.FC<SettingsProps> = ({
                                     <option key={mn} value={idx + 1}>{mn}</option>
                                   ))}
                                 </select>
-                                <input
-                                  type="number"
+                                <SmoothNumberInput
                                   min={1}
                                   max={31}
+                                  fallback={1}
                                   value={sched.endDay}
-                                  onChange={(e) =>
-                                    updateSched({ endDay: Math.max(1, Math.min(31, Number(e.target.value) || 1)) })
-                                  }
+                                  onChange={(val) => updateSched({ endDay: val })}
                                   className="w-12 px-1.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-center text-slate-800"
                                 />
                               </div>
 
                               <div className="lg:col-span-4">
-                                <input
-                                  type="text"
+                                <SmoothTextInput
                                   value={sched.customGreeting || ""}
-                                  onChange={(e) => updateSched({ customGreeting: e.target.value })}
+                                  onChange={(val) => updateSched({ customGreeting: val })}
                                   placeholder={meta.defaultGreeting}
                                   className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                 />
@@ -5404,6 +5452,239 @@ const Settings: React.FC<SettingsProps> = ({
               </div>
 
               
+              {/* Phase 2: Partitioned Firestore Shard Architecture Health */}
+              {(() => {
+                const shardHealth = computeStorageArchitectureHealth(data);
+                const formatKb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
+                const isSharded = shardHealth.mode === "SHARDED_V2";
+
+                const handleMigrateShards = async () => {
+                  setIsMigratingShards(true);
+                  try {
+                    const res = await migrateToPartitionedShardsNow();
+                    if (res.ok) {
+                      setStatusMsg({
+                        type: "success",
+                        text: `Partitioned storage synced cleanly across ${res.shardCount} shards.`,
+                      });
+                      onUpdate();
+                    } else {
+                      setStatusMsg({
+                        type: "error",
+                        text: res.error || "Could not migrate shards. Check Firestore rules.",
+                      });
+                    }
+                  } finally {
+                    setIsMigratingShards(false);
+                    setTimeout(() => setStatusMsg(null), 4500);
+                  }
+                };
+
+                return (
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
+                            <Layers size={17} className="text-indigo-600" />
+                            Partitioned Cloud Storage (Scalability v2)
+                          </h4>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                              isSharded
+                                ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                : "bg-amber-100 text-amber-800 border border-amber-200"
+                            }`}
+                          >
+                            {isSharded
+                              ? "Active: Partitioned Shards"
+                              : shardHealth.mode === "LEGACY_FALLBACK"
+                                ? "Legacy Fallback"
+                                : "Ready to Partition"}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Splits members (200 per bucket), attendance (per year), finances (per year), outreach, and settings into separate Firestore documents so multi-branch growth never hits the 1 MB document ceiling.
+                        </p>
+                      </div>
+
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={handleMigrateShards}
+                          disabled={isMigratingShards}
+                          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+                        >
+                          <RefreshCw size={13} className={isMigratingShards ? "animate-spin" : ""} />
+                          <span>
+                            {isMigratingShards
+                              ? "Partitioning..."
+                              : isSharded
+                                ? "Re-Balance Shards"
+                                : "Migrate to Shards Now"}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {shardHealth.fallbackReason && (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900 flex items-start gap-2">
+                        <AlertCircle size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                        <span>{shardHealth.fallbackReason}</span>
+                      </div>
+                    )}
+
+                    {/* Capacity Summary Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="p-3 rounded-xl bg-white border border-slate-200/80">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">
+                          Largest Single Shard
+                        </div>
+                        <div className="text-lg font-extrabold text-emerald-700 mt-0.5">
+                          {formatKb(shardHealth.largestShardBytes)}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-500">
+                          {shardHealth.largestShardPercent}% of 1 MB Firestore cap
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-white border border-slate-200/80">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">
+                          Legacy Single-Doc Equivalent
+                        </div>
+                        <div className="text-lg font-extrabold text-slate-800 mt-0.5">
+                          {formatKb(shardHealth.totalEstimatedBytes)}
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-500">
+                          {shardHealth.legacySingleDocPercent}% of 1 MB cap if unsplit
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-white border border-slate-200/80">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">
+                          Active Shard Documents
+                        </div>
+                        <div className="text-lg font-extrabold text-indigo-700 mt-0.5">
+                          {shardHealth.shardCount} Docs
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-500">
+                          Dirty-only delta writes enabled
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Per-Shard Breakdown */}
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                        Shard Breakdown
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {shardHealth.shards.map((shard) => (
+                          <div
+                            key={shard.id}
+                            className="p-2.5 rounded-xl bg-white border border-slate-200/70 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-bold text-slate-800 truncate">{shard.label}</span>
+                              <span className="font-mono text-[11px] font-bold text-slate-600 shrink-0">
+                                {formatKb(shard.bytes)} ({shard.itemCount})
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  shard.percentOfLimit > 70
+                                    ? "bg-rose-500"
+                                    : shard.percentOfLimit > 40
+                                      ? "bg-amber-500"
+                                      : "bg-emerald-500"
+                                }`}
+                                style={{ width: `${Math.max(2, Math.min(100, shard.percentOfLimit))}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Phase 3: Python FastAPI Compute Sidecar Status */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
+                        <Activity size={17} className="text-cyan-600" />
+                        Python Compute Sidecar (Phase 3)
+                      </h4>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                          pythonSidecarStatus?.online
+                            ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                            : "bg-slate-200/80 text-slate-700 border border-slate-300"
+                        }`}
+                      >
+                        {pythonSidecarStatus?.online
+                          ? `Online${pythonSidecarStatus.pythonVersion ? ` (Py ${pythonSidecarStatus.pythonVersion})` : ""}`
+                          : "Standby (Built-In Fallback Active)"}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Optional FastAPI microservice (`python-service/`) for seasonal Holt-Winters forecasting, styled multi-sheet Excel (`.xlsx`), PDF certificates, and fast server-side portrait cutout.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isCheckingPython}
+                    onClick={async () => {
+                      setIsCheckingPython(true);
+                      try {
+                        const fresh = await getPythonComputeStatus(true);
+                        setPythonSidecarStatus(fresh);
+                      } finally {
+                        setIsCheckingPython(false);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+                  >
+                    <RefreshCw size={13} className={isCheckingPython ? "animate-spin" : ""} />
+                    <span>Check Sidecar</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { key: "forecasting", label: "Seasonal Forecast" },
+                    { key: "excel_export", label: "Excel (.xlsx)" },
+                    { key: "pdf_certificates", label: "PDF Certificates" },
+                    { key: "portrait_cutout", label: "Fast Portrait Cutout" },
+                  ].map((cap) => {
+                    const active = Boolean(
+                      pythonSidecarStatus?.online &&
+                        (pythonSidecarStatus.capabilities as any)?.[cap.key],
+                    );
+                    return (
+                      <div
+                        key={cap.key}
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-1.5 ${
+                          active
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : "bg-white border-slate-200 text-slate-500"
+                        }`}
+                      >
+                        <span className="truncate">{cap.label}</span>
+                        <span className="text-[10px] uppercase font-extrabold shrink-0">
+                          {active ? "ON" : "Local"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {isAdmin && (
                 <div className="mt-8 pt-6 border-t border-slate-100">
                   <h4 className="font-bold text-slate-800 flex items-center gap-2 mb-4">
@@ -5468,10 +5749,14 @@ const Settings: React.FC<SettingsProps> = ({
       )}
 
       {/* Changelog Modal */}
-      <ChangelogModal
-        isOpen={isChangelogOpen}
-        onClose={() => setIsChangelogOpen(false)}
-      />
+      {isChangelogOpen && (
+        <React.Suspense fallback={null}>
+          <ChangelogModal
+            isOpen={isChangelogOpen}
+            onClose={() => setIsChangelogOpen(false)}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

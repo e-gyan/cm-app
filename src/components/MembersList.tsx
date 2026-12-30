@@ -84,16 +84,24 @@ import {
   isMinisterialType,
   STAFF_MEMBER_TYPES,
   getEffectiveRoleCategories,
+  getEligibleShepherdsForChurch,
   getChurchAgeRule,
   isAdminAccount,
   isTrueAdminLogin,
 } from "../lib/teacherDivision";
 import { MemberAvatar } from "./MemberAvatar";
-import { PhotoStudioModal } from "./PhotoStudioModal";
 import { ModalPortal } from "./ModalPortal";
 import { SmoothHorizontalMenu } from "./SmoothHorizontalMenu";
 import { ChildJourneyTimelineModal } from "./HumanIntelligenceHubCards";
+
+const PhotoStudioModal = React.lazy(() =>
+  import("./PhotoStudioModal").then((m) => ({ default: m.PhotoStudioModal })),
+);
 import { getEffectiveHumanIntelligenceConfig } from "../services/humanIntelligenceService";
+import {
+  auditArchivedMemberForRestore,
+  ArchivedMemberAudit,
+} from "../services/coherenceEngine";
 import {
   BarChart,
   Bar,
@@ -275,6 +283,19 @@ const MembersList: React.FC<MembersListProps> = ({
   // HISTORY MODAL STATE
   const [historyMemberId, setHistoryMemberId] = useState<string | null>(null);
   const [journeyMemberId, setJourneyMemberId] = useState<string | null>(null);
+  const [restoreCandidate, setRestoreCandidate] = useState<Member | null>(null);
+  const [restoreAudit, setRestoreAudit] = useState<ArchivedMemberAudit | null>(null);
+  const [restoreDraft, setRestoreDraft] = useState<{
+    assignedChurch: string;
+    branchId: string;
+    zoneId: string;
+    type: MemberType;
+    status: MemberStatus;
+    assignedTeacherId: string;
+    birthDate: string;
+    parentPhone: string;
+    gender: string;
+  } | null>(null);
   const enableJourneyTimeline =
     getEffectiveHumanIntelligenceConfig(data.settings).pastoralCare.enableJourneyTimeline;
   const [selectedHistoryMonth, setSelectedHistoryMonth] = useState<string | null>(null);
@@ -1003,8 +1024,58 @@ const MembersList: React.FC<MembersListProps> = ({
     setTimeout(() => setToastMessage(null), 3500);
     onUpdate();
   };
-  const restoreMember = async (member: Member) => {
-    updateMember(member.id, { ...member, status: MemberStatus.ACTIVE }).catch(console.error);
+  const restoreMember = (member: Member) => {
+    const audit = auditArchivedMemberForRestore(
+      member,
+      data.members,
+      data.settings,
+      activeChurch,
+      activeBranchId,
+    );
+    setRestoreCandidate(member);
+    setRestoreAudit(audit);
+    setRestoreDraft({ ...audit.suggestedPatch });
+  };
+
+  const handleConfirmRestore = () => {
+    if (!restoreCandidate || !restoreDraft) return;
+    const restoredName = restoreCandidate.name;
+    const targetChurch = restoreDraft.assignedChurch;
+    const targetRole = restoreDraft.type;
+    const targetStatus = restoreDraft.status;
+    const updatedProfile: Partial<Member> = {
+      ...restoreCandidate,
+      assignedChurch: targetChurch,
+      branchId: restoreDraft.branchId || restoreCandidate.branchId,
+      zoneId: restoreDraft.zoneId || restoreCandidate.zoneId,
+      type: targetRole,
+      status: targetStatus,
+      assignedTeacherId: restoreDraft.assignedTeacherId || undefined,
+      birthDate: restoreDraft.birthDate || restoreCandidate.birthDate,
+      parentPhone: restoreDraft.parentPhone || restoreCandidate.parentPhone,
+      gender: restoreDraft.gender || restoreCandidate.gender,
+    };
+
+    updateMember(restoreCandidate.id, updatedProfile).catch(console.error);
+    setRestoreCandidate(null);
+    setRestoreAudit(null);
+    setRestoreDraft(null);
+
+    // Ensure restored child/shepherd is immediately visible in active view
+    setFilter("CM");
+    if (
+      (activeChurch === "CM" || activeChurch === "All") &&
+      churchFilter !== "All" &&
+      churchFilter !== targetChurch
+    ) {
+      setChurchFilter(targetChurch as Church);
+    }
+
+    setToastMessage({
+      title: "Restored Successfully",
+      message: `${restoredName} is now active in ${targetChurch} (${targetRole} · ${targetStatus}).`,
+    });
+    setTimeout(() => setToastMessage(null), 4000);
     onUpdate();
   };
 
@@ -2599,6 +2670,19 @@ const MembersList: React.FC<MembersListProps> = ({
             colorClass: "text-slate-600",
             badgeClass: "bg-slate-100 text-slate-700",
           })}
+          {renderMemberTableSection({
+            title: "Other Categories",
+            members: membersToShow.filter(
+              (m) =>
+                m.type !== MemberType.MEMBER &&
+                !isFnfMember(m, data.settings) &&
+                !isVisitorMember(m, data.settings) &&
+                m.type !== MemberType.NOT_MEMBER,
+            ),
+            icon: Users,
+            colorClass: "text-slate-600",
+            badgeClass: "bg-slate-100 text-slate-700",
+          })}
         </div>
       );
     }
@@ -3569,13 +3653,19 @@ const MembersList: React.FC<MembersListProps> = ({
           });
 
           const activeScoped = scopedForCounts.filter((m) => m.status !== MemberStatus.ARCHIVED);
-          const candidateKeys = [
-            "CM",
-            ...getCreationRoleOptions(),
-            "MISSING_GENDER",
-            "UNASSIGNED_BRANCH",
-            "ARCHIVED",
-          ];
+          const presentActiveTypes = Array.from(
+            new Set(activeScoped.map((m) => m.type).filter(Boolean) as string[]),
+          );
+          const candidateKeys = Array.from(
+            new Set([
+              "CM",
+              ...getCreationRoleOptions(),
+              ...presentActiveTypes,
+              "MISSING_GENDER",
+              "UNASSIGNED_BRANCH",
+              "ARCHIVED",
+            ]),
+          );
 
           const getFilterLabel = (f: string) =>
             f === "CM"
@@ -3934,22 +4024,286 @@ const MembersList: React.FC<MembersListProps> = ({
         </ModalPortal>
       )}
 
-      {/* PHOTO STUDIO MODAL */}
-      <PhotoStudioModal
-        isOpen={isPhotoStudioOpen}
-        onClose={() => setIsPhotoStudioOpen(false)}
-        onSave={handleSavePhotoStudio}
-        currentPhotoUrl={formData.photoUrl}
-        memberName={formData.name || (editingId ? "Member" : "New Member")}
-      />
+      {/* PHOTO STUDIO MODAL (lazy-loaded only when opened so portrait cutout assets stay off initial load) */}
+      {isPhotoStudioOpen && (
+        <React.Suspense fallback={null}>
+          <PhotoStudioModal
+            isOpen={isPhotoStudioOpen}
+            onClose={() => setIsPhotoStudioOpen(false)}
+            onSave={handleSavePhotoStudio}
+            currentPhotoUrl={formData.photoUrl}
+            memberName={formData.name || (editingId ? "Member" : "New Member")}
+          />
+        </React.Suspense>
+      )}
 
       {/* WHOLE-CHILD SPIRITUAL JOURNEY TIMELINE MODAL */}
       <ChildJourneyTimelineModal
         member={journeyMemberId ? data.members.find((m) => m.id === journeyMemberId) || null : null}
         data={data}
+        currentUser={currentUser}
         onClose={() => setJourneyMemberId(null)}
         onUpdate={onUpdate}
       />
+
+      {/* PRE-RESTORE REVIEW AND COMPATIBILITY MODAL */}
+      {restoreCandidate && restoreAudit && restoreDraft && (() => {
+        const isStaffRestore = isStaffOrTeacher(restoreCandidate);
+        const shepherdsForSelectedChurch = getEligibleShepherdsForChurch(
+          restoreDraft.assignedChurch,
+          data.members,
+        );
+        return (
+          <ModalPortal
+            onClose={() => {
+              setRestoreCandidate(null);
+              setRestoreAudit(null);
+              setRestoreDraft(null);
+            }}
+            zIndexClass="z-[10040]"
+          >
+            <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+              <div className="px-5 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-base text-slate-900 truncate">
+                    Review and Restore Profile
+                  </h3>
+                  <p className="text-xs text-slate-500 truncate">
+                    {restoreCandidate.name} · Verify church, branch, role, and status before restoring.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRestoreCandidate(null);
+                    setRestoreAudit(null);
+                    setRestoreDraft(null);
+                  }}
+                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4">
+                {restoreAudit.hasMismatches ? (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+                    <div className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+                      <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+                      <span>Fields Adjusted to Match Current Settings</span>
+                    </div>
+                    <ul className="space-y-1 text-[11px] text-amber-800 pl-4 list-disc">
+                      {restoreAudit.issues.map((issue, idx) => (
+                        <li key={idx}>{issue}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center gap-2">
+                    <CheckCircle size={15} className="text-emerald-600 shrink-0" />
+                    <span>All profile fields match current settings. You can still adjust any field below before restoring.</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Church Unit
+                    </label>
+                    <select
+                      value={restoreDraft.assignedChurch}
+                      onChange={(e) =>
+                        setRestoreDraft({
+                          ...restoreDraft,
+                          assignedChurch: e.target.value,
+                          assignedTeacherId: "",
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {restoreAudit.validChurches.map((code) => (
+                        <option key={code} value={code}>
+                          {code}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Branch
+                    </label>
+                    <select
+                      value={restoreDraft.branchId}
+                      onChange={(e) => {
+                        const chosen = restoreAudit.validBranches.find((b) => b.id === e.target.value);
+                        setRestoreDraft({
+                          ...restoreDraft,
+                          branchId: e.target.value,
+                          zoneId: chosen?.zoneId || restoreDraft.zoneId,
+                        });
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {restoreAudit.validBranches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} ({b.zoneName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Role Category
+                    </label>
+                    <select
+                      value={restoreDraft.type}
+                      onChange={(e) =>
+                        setRestoreDraft({
+                          ...restoreDraft,
+                          type: e.target.value as MemberType,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {Array.from(
+                        new Set([
+                          ...restoreAudit.validRoleOptions,
+                          ...(!isStaffRestore ? [MemberType.MEMBER, MemberType.FNF, MemberType.VISITOR] : []),
+                        ]),
+                      ).map((roleOpt) => (
+                        <option key={roleOpt} value={roleOpt}>
+                          {roleOpt === MemberType.VISITOR
+                            ? "First Timer"
+                            : roleOpt === MemberType.TEACHER
+                              ? "Shepherd"
+                              : roleOpt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Restored Status
+                    </label>
+                    <select
+                      value={restoreDraft.status}
+                      onChange={(e) =>
+                        setRestoreDraft({
+                          ...restoreDraft,
+                          status: e.target.value as MemberStatus,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value={MemberStatus.ACTIVE}>Active</option>
+                      <option value={MemberStatus.INCONSISTENT}>Inconsistent</option>
+                      <option value={MemberStatus.NOT_ACTIVE}>Not Active</option>
+                    </select>
+                  </div>
+
+                  {!isStaffRestore && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Gender
+                        </label>
+                        <select
+                          value={restoreDraft.gender}
+                          onChange={(e) =>
+                            setRestoreDraft({ ...restoreDraft, gender: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"
+                        >
+                          <option value="">-- Select Gender --</option>
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Assigned Shepherd
+                        </label>
+                        <select
+                          value={restoreDraft.assignedTeacherId}
+                          onChange={(e) =>
+                            setRestoreDraft({
+                              ...restoreDraft,
+                              assignedTeacherId: e.target.value,
+                            })
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"
+                        >
+                          <option value="">Auto-Allocate Shepherd</option>
+                          {shepherdsForSelectedChurch.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {formatMemberDisplayName(s)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Date of Birth
+                        </label>
+                        <input
+                          type="date"
+                          value={restoreDraft.birthDate}
+                          onChange={(e) =>
+                            setRestoreDraft({ ...restoreDraft, birthDate: e.target.value })
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Parent Contact
+                        </label>
+                        <input
+                          type="text"
+                          value={restoreDraft.parentPhone}
+                          onChange={(e) =>
+                            setRestoreDraft({ ...restoreDraft, parentPhone: e.target.value })
+                          }
+                          placeholder="Phone number"
+                          className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRestoreCandidate(null);
+                    setRestoreAudit(null);
+                    setRestoreDraft(null);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmRestore}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5"
+                >
+                  <CheckCircle size={14} />
+                  <span>Confirm Restore</span>
+                </button>
+              </div>
+            </div>
+          </ModalPortal>
+        );
+      })()}
 
       {/* HISTORY MODAL */}
       {historyMemberId && (
@@ -4089,7 +4443,7 @@ const MembersList: React.FC<MembersListProps> = ({
                               className="text-[11px] font-semibold text-amber-900 bg-white/80 border border-amber-200/70 rounded-lg px-2.5 py-1 flex items-center justify-between gap-2"
                             >
                               <span>
-                                {formatDateDDMMYYYY(vp.startDate)} — {formatDateDDMMYYYY(vp.endDate)}
+                                {formatDateDDMMYYYY(vp.startDate)} to {formatDateDDMMYYYY(vp.endDate)}
                               </span>
                               {vp.note && (
                                 <span className="text-[10px] text-amber-700 truncate max-w-[130px]">
@@ -4409,7 +4763,7 @@ const MembersList: React.FC<MembersListProps> = ({
                     Vacation and Excused Periods
                   </h3>
                   <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {formatMemberDisplayName(vacationMember)} — Add multiple date ranges; attendance is paused during each period.
+                    {formatMemberDisplayName(vacationMember)} · Add multiple date ranges; attendance is paused during each period.
                   </p>
                 </div>
                 <button
@@ -4491,7 +4845,7 @@ const MembersList: React.FC<MembersListProps> = ({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-xs font-extrabold text-slate-800">
-                                {formatDateDDMMYYYY(p.startDate)} — {formatDateDDMMYYYY(p.endDate)}
+                                {formatDateDDMMYYYY(p.startDate)} to {formatDateDDMMYYYY(p.endDate)}
                               </span>
                               <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full border ${st.cls}`}>
                                 {st.label}
@@ -4528,7 +4882,7 @@ const MembersList: React.FC<MembersListProps> = ({
                         className="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs text-slate-600"
                       >
                         <span className="font-semibold">
-                          {formatDateDDMMYYYY(p.startDate)} — {formatDateDDMMYYYY(p.endDate)}
+                          {formatDateDDMMYYYY(p.startDate)} to {formatDateDDMMYYYY(p.endDate)}
                           {p.note ? ` (${p.note})` : ""}
                         </span>
                         <button
@@ -4890,7 +5244,7 @@ const MembersList: React.FC<MembersListProps> = ({
                   onChange={(e) => setBulkModifyRole(e.target.value)}
                   className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 >
-                  <option value="">— Keep Current Role —</option>
+                  <option value="">-- Keep Current Role --</option>
                   <option value={MemberType.MEMBER}>Member</option>
                   <option value={MemberType.FNF}>FNF</option>
                   {!isFnfCombined(data.settings) && (
@@ -4915,7 +5269,7 @@ const MembersList: React.FC<MembersListProps> = ({
                   onChange={(e) => setBulkModifyStatus(e.target.value)}
                   className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold text-gray-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                 >
-                  <option value="">— Keep Current Status —</option>
+                  <option value="">-- Keep Current Status --</option>
                   <option value={MemberStatus.ACTIVE}>Active</option>
                   <option value={MemberStatus.INCONSISTENT}>Inconsistent</option>
                   <option value={MemberStatus.NOT_ACTIVE}>Not Active</option>

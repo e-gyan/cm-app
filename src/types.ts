@@ -452,6 +452,7 @@ export interface AppSettings {
   customAppLogoUrl?: string;
   certificateDesign?: CertificateDesignSettings;
   humanIntelligence?: HumanIntelligenceConfig;
+  lcVenues?: string[];
 }
 
 export interface AttendanceRecord {
@@ -465,6 +466,8 @@ export interface AttendanceRecord {
   serviceMap?: any;
   lastUpdated?: number | string;
   attendanceType?: "SUNDAY" | "CELL";
+  lcVenue?: string;
+  lcVenueByMemberId?: Record<string, string>;
 }
 
 export interface CloudConfig {

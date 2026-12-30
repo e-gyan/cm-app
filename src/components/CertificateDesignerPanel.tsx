@@ -12,6 +12,7 @@ import {
   CERTIFICATE_THEME_PRESETS,
   resolveEffectiveCertificateTemplate,
 } from "../services/certificateRenderer";
+import { SmoothTextInput } from "./SmoothInputs";
 import {
   Award,
   ArrowUp,
@@ -374,55 +375,50 @@ export const CertificateDesignerPanel: React.FC<CertificateDesignerPanelProps> =
           </div>
 
           {/* 4. Customizable Wording */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 min-w-0">
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-600 mb-1">Top Ribbon Text</label>
-              <input
-                type="text"
+              <SmoothTextInput
                 value={activeTemplate.ribbonText}
-                onChange={(e) => commitPatch({ ribbonText: e.target.value })}
+                onChange={(val) => commitPatch({ ribbonText: val })}
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-600 mb-1">Main Heading</label>
-              <input
-                type="text"
+              <SmoothTextInput
                 value={activeTemplate.headingText}
-                onChange={(e) => commitPatch({ headingText: e.target.value })}
+                onChange={(val) => commitPatch({ headingText: val })}
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-600 mb-1">Presented-To Subtitle</label>
-              <input
-                type="text"
+              <SmoothTextInput
                 value={activeTemplate.presentedSubtitle}
-                onChange={(e) => commitPatch({ presentedSubtitle: e.target.value })}
+                onChange={(val) => commitPatch({ presentedSubtitle: val })}
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
                 Branch Header Override (blank = Branch Name)
               </label>
-              <input
-                type="text"
+              <SmoothTextInput
                 value={activeTemplate.branchHeaderOverride || ""}
-                onChange={(e) => commitPatch({ branchHeaderOverride: e.target.value })}
+                onChange={(val) => commitPatch({ branchHeaderOverride: val })}
                 placeholder={sampleBranchName}
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
               />
             </div>
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 min-w-0">
               <label className="block text-[11px] font-bold text-slate-600 mb-1">
                 Optional Scripture Verse
               </label>
-              <input
-                type="text"
+              <SmoothTextInput
                 value={activeTemplate.scriptureVerse}
-                onChange={(e) => commitPatch({ scriptureVerse: e.target.value })}
-                placeholder="Proverbs 22:6 — Train up a child in the way he should go."
+                onChange={(val) => commitPatch({ scriptureVerse: val })}
+                placeholder="Proverbs 22:6: Train up a child in the way he should go."
                 className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800"
               />
             </div>
