@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.26.3";
-export const APP_RELEASE_NAME = "Unified Desktop Row Actions Menu in People Hub";
+export const APP_VERSION = "1.26.4";
+export const APP_RELEASE_NAME = "Full Bidirectional Sibling Sync and Transitive Family Merging";
 export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.26.4",
+    date: "2026-12-31",
+    title: "Full Bidirectional Sibling Sync and Transitive Family Merging",
+    badge: "Current Release",
+    changes: [
+      "Upgraded bidirectional household linking (syncHouseholdLinks) so editing any linked sibling immediately reflects across all connected siblings: adding another child (including merging existing sibling groups transitively), unlinking a child cleanly without dangling household IDs, renaming or clearing Household Name, and syncing updated shared family fields (Parent Contact, Address, and GPS Coordinates) across the whole family.",
+      "Updated the Household / Link Siblings picker in People Hub to show existing linked sibling counts in the dropdown, pull in transitive siblings and empty shared family details immediately upon selection, and include a checked-by-default Sync family changes toggle.",
+      "Updated Shepherd Allocation family linking (handleLinkAsFamily) to merge both children's existing sibling clusters transitively so every sibling stays synchronized.",
+    ],
+  },
+  {
     version: "1.26.3",
     date: "2026-12-31",
     title: "Unified Desktop Row Actions Menu in People Hub",
-    badge: "Current Release",
     changes: [
       "Consolidated the People Hub desktop table Actions column into a single clean Actions menu button per row that opens a smartly positioned popover with labeled options (Edit Profile, Attendance History, Spiritual Journey, Transfer Church or Branch, Manage Leave / Vacation, Archive Profile, Restore Profile, and Permanently Delete).",
     ],

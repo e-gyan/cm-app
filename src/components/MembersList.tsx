@@ -418,6 +418,7 @@ const MembersList: React.FC<MembersListProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [householdLinkCategory, setHouseholdLinkCategory] = useState<string>(MemberType.MEMBER);
   const [linkedHouseholdIds, setLinkedHouseholdIds] = useState<string[]>([]);
+  const [syncSharedFamilyDetails, setSyncSharedFamilyDetails] = useState<boolean>(true);
   const [gpsStatus, setGpsStatus] = useState<"idle" | "locating" | "success" | "error">("idle");
   const [gpsMessage, setGpsMessage] = useState<string>("");
   const gpsPromptedRef = React.useRef<boolean>(false);
@@ -583,6 +584,7 @@ const MembersList: React.FC<MembersListProps> = ({
             .map((m) => m.id)
         : [];
     setLinkedHouseholdIds(existingLinked);
+    setSyncSharedFamilyDetails(true);
     setHouseholdLinkCategory(MemberType.MEMBER);
     setGpsStatus("idle");
     setGpsMessage("");
@@ -614,6 +616,7 @@ const MembersList: React.FC<MembersListProps> = ({
       householdId: "",
     });
     setLinkedHouseholdIds([]);
+    setSyncSharedFamilyDetails(true);
     setHouseholdLinkCategory(MemberType.MEMBER);
     setGpsStatus("idle");
     setGpsMessage("");
@@ -816,22 +819,58 @@ const MembersList: React.FC<MembersListProps> = ({
         }
 
         const linkedIdsToSync = [...linkedHouseholdIds];
+        const previousHouseholdId = original.householdId;
+        const householdNameChanged =
+          (cleanHouseholdName || "") !== (original.householdName?.trim() || "");
+        const changedSharedKeys: Array<"parentPhone" | "address" | "gpsCoordinates"> = [];
+        if ((formData.parentPhone?.trim() || "") !== (original.parentPhone?.trim() || "")) {
+          changedSharedKeys.push("parentPhone");
+        }
+        if ((formData.address?.trim() || "") !== (original.address?.trim() || "")) {
+          changedSharedKeys.push("address");
+        }
+        if ((formData.gpsCoordinates?.trim() || "") !== (original.gpsCoordinates?.trim() || "")) {
+          changedSharedKeys.push("gpsCoordinates");
+        }
+        const shouldRunHouseholdSync =
+          linkedIdsToSync.length > 0 ||
+          Boolean(previousHouseholdId && !previousHouseholdId.startsWith("SOLO"));
+
         setIsEditModalOpen(false);
         setEditingId(null);
         try {
           await updateMember(editingId, updatedMember);
-          // Atomically sync bidirectional household links across all linked siblings on both ends
-          await syncHouseholdLinks(editingId, linkedIdsToSync, cleanHouseholdName);
+          // Atomically sync bidirectional sibling links and shared family details across ALL linked siblings
+          let syncedCount = 0;
+          if (shouldRunHouseholdSync) {
+            const syncRes = await syncHouseholdLinks(editingId, linkedIdsToSync, {
+              previousHouseholdId,
+              explicitHouseholdName: cleanHouseholdName,
+              householdNameChanged,
+              sharedFamilyFields: {
+                parentPhone: formData.parentPhone?.trim() || undefined,
+                address: formData.address?.trim() || undefined,
+                gpsCoordinates: formData.gpsCoordinates?.trim() || undefined,
+              },
+              changedSharedKeys,
+              syncSharedFields: syncSharedFamilyDetails,
+            });
+            syncedCount = syncRes.syncedSiblingCount || 0;
+          }
           await onUpdate();
           const bdayNow = isBirthdayThisWeek(updatedMember.birthDate);
           const promoNow = getPromotionStatus(updatedMember.assignedChurch as Church, updatedMember.birthDate);
+          const siblingSyncNote =
+            syncedCount > 0
+              ? ` Synced across ${syncedCount} linked ${syncedCount === 1 ? "sibling" : "siblings"}.`
+              : "";
           setToastMessage({
             title: bdayNow ? "🎂 Birthday This Week!" : "Record Updated",
             message: bdayNow
-              ? `${updatedMember.name}'s birthday falls this week and is now highlighted across the app.`
+              ? `${updatedMember.name}'s birthday falls this week and is now highlighted across the app.${siblingSyncNote}`
               : promoNow.label === "YES" || promoNow.label === "SOON"
-              ? `${updatedMember.name} updated (${getCheckColumnName()}: ${promoNow.label}${promoNow.remainingText ? ` • ${promoNow.remainingText}` : ""}).`
-              : `${updatedMember.name}'s profile was updated.`,
+              ? `${updatedMember.name} updated (${getCheckColumnName()}: ${promoNow.label}${promoNow.remainingText ? ` • ${promoNow.remainingText}` : ""}).${siblingSyncNote}`
+              : `${updatedMember.name}'s profile was updated.${siblingSyncNote}`,
           });
           setTimeout(() => setToastMessage(null), 4000);
         } catch (err) {
@@ -913,16 +952,36 @@ const MembersList: React.FC<MembersListProps> = ({
               .catch(() => {});
           }
         }
+        let syncedNewCount = 0;
         if (linkedIdsToSync.length > 0) {
-          await syncHouseholdLinks(newMember.id, linkedIdsToSync, cleanHouseholdName);
+          const changedForNew: Array<"parentPhone" | "address" | "gpsCoordinates"> = [];
+          if (formData.parentPhone?.trim()) changedForNew.push("parentPhone");
+          if (formData.address?.trim()) changedForNew.push("address");
+          if (formData.gpsCoordinates?.trim()) changedForNew.push("gpsCoordinates");
+          const syncRes = await syncHouseholdLinks(newMember.id, linkedIdsToSync, {
+            explicitHouseholdName: cleanHouseholdName,
+            householdNameChanged: Boolean(cleanHouseholdName),
+            sharedFamilyFields: {
+              parentPhone: formData.parentPhone?.trim() || undefined,
+              address: formData.address?.trim() || undefined,
+              gpsCoordinates: formData.gpsCoordinates?.trim() || undefined,
+            },
+            changedSharedKeys: changedForNew,
+            syncSharedFields: syncSharedFamilyDetails,
+          });
+          syncedNewCount = syncRes.syncedSiblingCount || 0;
         }
         await onUpdate();
         const bdayNow = isBirthdayThisWeek(newMember.birthDate);
+        const siblingSyncNote =
+          syncedNewCount > 0
+            ? ` Linked with ${syncedNewCount} ${syncedNewCount === 1 ? "sibling" : "siblings"}.`
+            : "";
         setToastMessage({
           title: bdayNow ? "🎂 Member Added (Birthday This Week!)" : "Member Added",
           message: bdayNow
-            ? `${newMember.name} added and immediately highlighted for Birthday Week!`
-            : `${newMember.name} has been added to ${newMember.assignedChurch} Church.`,
+            ? `${newMember.name} added and immediately highlighted for Birthday Week!${siblingSyncNote}`
+            : `${newMember.name} has been added to ${newMember.assignedChurch} Church.${siblingSyncNote}`,
         });
         setTimeout(() => setToastMessage(null), 4000);
       } catch (err) {
@@ -3346,9 +3405,34 @@ const MembersList: React.FC<MembersListProps> = ({
                         onChange={(e) => {
                           const pickedId = e.target.value;
                           if (!pickedId) return;
+                          const pickedChild = data.members.find((mm) => mm.id === pickedId);
+                          // Automatically pull in any existing active siblings of the picked child so transitive families stay intact
+                          const transitiveSibIds =
+                            pickedChild?.householdId && !pickedChild.householdId.startsWith("SOLO")
+                              ? data.members
+                                  .filter(
+                                    (mm) =>
+                                      mm.id !== editingId &&
+                                      mm.id !== pickedId &&
+                                      mm.householdId === pickedChild.householdId &&
+                                      mm.status !== MemberStatus.ARCHIVED &&
+                                      mm.status !== MemberStatus.TRANSFERRED,
+                                  )
+                                  .map((mm) => mm.id)
+                              : [];
                           setLinkedHouseholdIds((prev) =>
-                            prev.includes(pickedId) ? prev : [...prev, pickedId],
+                            Array.from(new Set([...prev, pickedId, ...transitiveSibIds])),
                           );
+                          // Pre-fill empty shared family fields from the newly linked child's family
+                          if (pickedChild) {
+                            setFormData((prev) => ({
+                              ...prev,
+                              householdName: prev.householdName || pickedChild.householdName || "",
+                              parentPhone: prev.parentPhone || pickedChild.parentPhone || "",
+                              address: prev.address || pickedChild.address || "",
+                              gpsCoordinates: prev.gpsCoordinates || pickedChild.gpsCoordinates || "",
+                            }));
+                          }
                         }}
                         className="w-full p-2.5 pr-8 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:ring-2 focus:ring-indigo-500 focus:outline-none appearance-none"
                       >
@@ -3357,11 +3441,25 @@ const MembersList: React.FC<MembersListProps> = ({
                             ? `Select child (${candidates.length} available)...`
                             : "No other children in this category"}
                         </option>
-                        {candidates.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({c.assignedChurch})
-                          </option>
-                        ))}
+                        {candidates.map((c) => {
+                          const existingFamCount =
+                            c.householdId && !c.householdId.startsWith("SOLO")
+                              ? data.members.filter(
+                                  (mm) =>
+                                    mm.id !== c.id &&
+                                    mm.id !== editingId &&
+                                    mm.householdId === c.householdId &&
+                                    mm.status !== MemberStatus.ARCHIVED &&
+                                    mm.status !== MemberStatus.TRANSFERRED,
+                                ).length
+                              : 0;
+                          return (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.assignedChurch})
+                              {existingFamCount > 0 ? ` [+${existingFamCount} linked]` : ""}
+                            </option>
+                          );
+                        })}
                       </select>
                       <ChevronDown size={14} className="text-slate-400 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
                     </div>
@@ -3409,6 +3507,20 @@ const MembersList: React.FC<MembersListProps> = ({
                   }
                   placeholder="Optional household name (e.g. Gyan Family)"
                 />
+
+                {linkedHouseholdIds.length > 0 && (
+                  <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={syncSharedFamilyDetails}
+                      onChange={(e) => setSyncSharedFamilyDetails(e.target.checked)}
+                      className="mt-0.5 w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                    <span className="text-[11px] leading-snug text-slate-600 font-medium">
+                      Sync family changes (Household Name, Parent Contact, Address, GPS, and added/removed siblings) across all {linkedHouseholdIds.length} linked {linkedHouseholdIds.length === 1 ? "sibling" : "siblings"}.
+                    </span>
+                  </label>
+                )}
               </>
             );
           })()}

@@ -1874,35 +1874,58 @@ export const updateMember = async (id: string, updates: Partial<Member>) => {
   return { success: true, message: "" };
 };
 
+export interface HouseholdSyncOptions {
+  previousHouseholdId?: string;
+  explicitHouseholdName?: string;
+  householdNameChanged?: boolean;
+  sharedFamilyFields?: {
+    parentPhone?: string;
+    address?: string;
+    gpsCoordinates?: string;
+  };
+  changedSharedKeys?: Array<"parentPhone" | "address" | "gpsCoordinates">;
+  syncSharedFields?: boolean;
+}
+
 /**
- * Atomically synchronizes bidirectional household/sibling links across all
- * connected children so attaching Child A to Child B (or an existing family)
- * immediately reflects on every linked child on both ends.
+ * Atomically synchronizes bidirectional household/sibling links AND shared family details
+ * across all connected children so ANY sibling can add/remove children or update shared
+ * family fields (household name, parent contact, address, GPS) and have it reflect
+ * immediately on every linked sibling.
  */
 export const syncHouseholdLinks = async (
   primaryMemberId: string,
   desiredLinkedIds: string[],
-  explicitHouseholdName?: string,
-) => {
+  nameOrOptions?: string | HouseholdSyncOptions,
+): Promise<{ success: boolean; syncedSiblingCount: number }> => {
   const current = memoryCache || (await loadData());
   const allMembers = [...(current.members || [])];
   const primary = allMembers.find((m) => m.id === primaryMemberId);
-  if (!primary) return { success: false };
+  if (!primary) return { success: false, syncedSiblingCount: 0 };
+
+  const opts: HouseholdSyncOptions =
+    typeof nameOrOptions === "string"
+      ? { explicitHouseholdName: nameOrOptions }
+      : nameOrOptions || {};
 
   const cleanDesired = Array.from(
     new Set((desiredLinkedIds || []).filter((id) => id && id !== primaryMemberId)),
   );
+  const rawPrevHousehold = opts.previousHouseholdId ?? primary.householdId;
   const prevHouseholdId =
-    primary.householdId && !primary.householdId.startsWith("SOLO")
-      ? primary.householdId
+    rawPrevHousehold && !rawPrevHousehold.startsWith("SOLO")
+      ? rawPrevHousehold
       : undefined;
-  const trimmedName = (explicitHouseholdName || "").trim() || undefined;
+  const trimmedName = (opts.explicitHouseholdName || "").trim() || undefined;
+  const syncShared = opts.syncSharedFields !== false;
+  const changedSharedKeys = new Set(opts.changedSharedKeys || []);
 
   let nextMembers: Member[];
+  let syncedSiblingCount = 0;
 
   if (cleanDesired.length > 0) {
     // Collect any existing non-SOLO household IDs belonging to the linked children
-    // so merging into an existing family keeps all existing siblings connected too
+    // so including another child (or merging two sibling groups) keeps everyone connected
     const linkedHouseholdIds = new Set<string>();
     cleanDesired.forEach((lid) => {
       const sib = allMembers.find((m) => m.id === lid);
@@ -1928,7 +1951,7 @@ export const syncHouseholdLinks = async (
       });
     }
 
-    // Full transitive cluster = primary + desired linked children + siblings already sharing linked children's households
+    // Full transitive cluster = primary + desired linked children + any active siblings already sharing linked children's households
     const clusterIds = new Set<string>([primaryMemberId, ...cleanDesired]);
     allMembers.forEach((m) => {
       if (
@@ -1942,30 +1965,87 @@ export const syncHouseholdLinks = async (
       }
     });
 
-    // Pick ONE canonical householdId and ONE canonical householdName across the whole cluster
+    syncedSiblingCount = Math.max(0, clusterIds.size - 1);
+
+    // Pick ONE canonical householdId across the entire cluster
     const existingClusterHouseholdId =
       prevHouseholdId || Array.from(linkedHouseholdIds)[0];
     const sharedHouseholdId = existingClusterHouseholdId || `FAM-${Date.now()}`;
 
-    const existingClusterName =
-      trimmedName ||
-      primary.householdName?.trim() ||
+    // Respect explicit rename or clear on householdName; otherwise keep existing family name
+    const existingClusterName = opts.householdNameChanged
+      ? trimmedName
+      : trimmedName ||
+        primary.householdName?.trim() ||
+        allMembers
+          .find((m) => clusterIds.has(m.id) && m.householdName?.trim())
+          ?.householdName?.trim() ||
+        undefined;
+
+    // Resolve shared family contact/location values across the household
+    const familyParentPhone =
+      (opts.sharedFamilyFields?.parentPhone ?? primary.parentPhone ?? "").trim() ||
       allMembers
-        .find((m) => clusterIds.has(m.id) && m.householdName?.trim())
-        ?.householdName?.trim() ||
+        .find((m) => clusterIds.has(m.id) && (m.parentPhone || "").trim())
+        ?.parentPhone?.trim() ||
+      undefined;
+    const familyAddress =
+      (opts.sharedFamilyFields?.address ?? primary.address ?? "").trim() ||
+      allMembers
+        .find((m) => clusterIds.has(m.id) && (m.address || "").trim())
+        ?.address?.trim() ||
+      undefined;
+    const familyGps =
+      (opts.sharedFamilyFields?.gpsCoordinates ?? primary.gpsCoordinates ?? "").trim() ||
+      allMembers
+        .find((m) => clusterIds.has(m.id) && (m.gpsCoordinates || "").trim())
+        ?.gpsCoordinates?.trim() ||
       undefined;
 
     nextMembers = allMembers.map((m) => {
       if (clusterIds.has(m.id)) {
-        return {
+        const updated: Member = {
           ...m,
           householdId: sharedHouseholdId,
-          householdName: existingClusterName,
         };
+        if (existingClusterName) {
+          updated.householdName = existingClusterName;
+        } else {
+          delete updated.householdName;
+        }
+
+        // Propagate shared family fields across all linked siblings when enabled
+        if (syncShared && m.id !== primaryMemberId) {
+          if (changedSharedKeys.has("parentPhone")) {
+            const val = (opts.sharedFamilyFields?.parentPhone || "").trim();
+            if (val) updated.parentPhone = val;
+            else delete updated.parentPhone;
+          } else if (!updated.parentPhone?.trim() && familyParentPhone) {
+            updated.parentPhone = familyParentPhone;
+          }
+
+          if (changedSharedKeys.has("address")) {
+            const val = (opts.sharedFamilyFields?.address || "").trim();
+            if (val) updated.address = val;
+            else delete updated.address;
+          } else if (!updated.address?.trim() && familyAddress) {
+            updated.address = familyAddress;
+          }
+
+          if (changedSharedKeys.has("gpsCoordinates")) {
+            const val = (opts.sharedFamilyFields?.gpsCoordinates || "").trim();
+            if (val) updated.gpsCoordinates = val;
+            else delete updated.gpsCoordinates;
+          } else if (!updated.gpsCoordinates?.trim() && familyGps) {
+            updated.gpsCoordinates = familyGps;
+          }
+        }
+        return updated;
       }
       if (explicitlyRemovedIds.has(m.id)) {
         const clone = { ...m };
         delete clone.householdId;
+        delete clone.householdName;
         return clone;
       }
       return m;
@@ -2009,6 +2089,7 @@ export const syncHouseholdLinks = async (
       ) {
         const clone = { ...m };
         delete clone.householdId;
+        delete clone.householdName;
         return clone;
       }
       return m;
@@ -2023,7 +2104,7 @@ export const syncHouseholdLinks = async (
   await commitLocalAndSync(nextData, { members: sanitizedMembers }, { immediate: true });
   emitCoherence("MEMBERS", "household_links_synced", memoryCache || nextData);
 
-  return { success: true };
+  return { success: true, syncedSiblingCount };
 };
 
 export const deleteMember = async (id: string) => {

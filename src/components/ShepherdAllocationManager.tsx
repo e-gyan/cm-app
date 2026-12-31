@@ -401,23 +401,32 @@ export const ShepherdAllocationManager: React.FC<ShepherdAllocationManagerProps>
     await persistChanges(updated);
   };
 
-  // User Family Decision: Link child with another child as a family / siblings
+  // User Family Decision: Link child with another child as a family / siblings (merges BOTH existing sibling groups transitively)
   const handleLinkAsFamily = async (childA: Member, targetChildId: string, customName?: string) => {
     if (!targetChildId || childA.id === targetChildId) return;
     const target = workingMembers.find((m) => m.id === targetChildId);
     if (!target) return;
 
-    const sharedId =
+    const childAExistingId =
       childA.householdId && !childA.householdId.startsWith("SOLO")
         ? childA.householdId
-        : target.householdId && !target.householdId.startsWith("SOLO")
-          ? target.householdId
-          : `FAM-${Date.now()}`;
+        : undefined;
+    const targetExistingId =
+      target.householdId && !target.householdId.startsWith("SOLO")
+        ? target.householdId
+        : undefined;
 
-    const familyName = customName?.trim() || childA.householdName || target.householdName || undefined;
+    const sharedId = childAExistingId || targetExistingId || `FAM-${Date.now()}`;
+    const familyName =
+      customName?.trim() || childA.householdName || target.householdName || undefined;
 
     const updated = workingMembers.map((m) => {
-      if (m.id === childA.id || m.id === targetChildId) {
+      const inCluster =
+        m.id === childA.id ||
+        m.id === targetChildId ||
+        (childAExistingId && m.householdId === childAExistingId) ||
+        (targetExistingId && m.householdId === targetExistingId);
+      if (inCluster) {
         return { ...m, householdId: sharedId, householdName: familyName };
       }
       return m;
