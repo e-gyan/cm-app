@@ -16,8 +16,9 @@ export const ALL_CERTIFICATE_ELEMENTS: Array<{
   { key: "TITLE", label: "Certificate Heading" },
   { key: "PRESENTED_SUBTITLE", label: "Presented-To Line" },
   { key: "RECIPIENT_NAME", label: "Recipient Full Name" },
-  { key: "AWARD_BADGE", label: "Award Category Badge" },
-  { key: "CITATION", label: "Citation / Proof Text" },
+  { key: "AWARD_BADGE", label: "Award Category" },
+  { key: "CATEGORY_DESCRIPTION", label: "Category Description" },
+  { key: "CITATION", label: "Optional Extra Note" },
   { key: "SCRIPTURE_VERSE", label: "Scripture Verse Footer" },
   { key: "SIGNATURES", label: "Signatories and Year Footer" },
 ];
@@ -85,6 +86,7 @@ export const DEFAULT_CERTIFICATE_TEMPLATE: CertificateTemplateConfig = {
   branchHeaderOverride: "",
   headingText: "Certificate of Recognition",
   presentedSubtitle: "Presented with joy and gratitude to",
+  categoryDescriptionOverride: "",
   scriptureVerse: "Proverbs 22:6: Train up a child in the way he should go.",
   showDateStamp: true,
   dateStampText: "",
@@ -99,6 +101,7 @@ export const DEFAULT_CERTIFICATE_TEMPLATE: CertificateTemplateConfig = {
     "PRESENTED_SUBTITLE",
     "RECIPIENT_NAME",
     "AWARD_BADGE",
+    "CATEGORY_DESCRIPTION",
     "CITATION",
     "SCRIPTURE_VERSE",
     "SIGNATURES",
@@ -112,7 +115,8 @@ export const DEFAULT_CERTIFICATE_TEMPLATE: CertificateTemplateConfig = {
     PRESENTED_SUBTITLE: true,
     RECIPIENT_NAME: true,
     AWARD_BADGE: true,
-    CITATION: true,
+    CATEGORY_DESCRIPTION: true,
+    CITATION: false,
     SCRIPTURE_VERSE: false,
     SIGNATURES: true,
   },
@@ -149,12 +153,23 @@ export const resolveEffectiveCertificateTemplate = (
     },
   };
 
-  // Ensure any newly introduced element keys exist in elementOrder
+  // Ensure any newly introduced element keys exist in elementOrder in their natural position
+  const nextOrder = [...merged.elementOrder];
   ALL_CERTIFICATE_ELEMENTS.forEach(({ key }) => {
-    if (!merged.elementOrder.includes(key)) {
-      merged.elementOrder = [...merged.elementOrder, key];
+    if (!nextOrder.includes(key)) {
+      if (key === "CATEGORY_DESCRIPTION") {
+        const badgeIdx = nextOrder.indexOf("AWARD_BADGE");
+        if (badgeIdx >= 0) {
+          nextOrder.splice(badgeIdx + 1, 0, key);
+        } else {
+          nextOrder.push(key);
+        }
+      } else {
+        nextOrder.push(key);
+      }
     }
   });
+  merged.elementOrder = nextOrder;
 
   return merged;
 };
@@ -165,6 +180,7 @@ export interface CertificateRenderItem {
   branchName: string;
   churchUnitLabel: string;
   awardTitle: string;
+  categoryDescription?: string;
   tierLabel?: string;
   citation: string;
   year: number;
@@ -250,9 +266,15 @@ export const buildSingleCertificateSectionHtml = (item: CertificateRenderItem): 
       case "RECIPIENT_NAME":
         return `<div class="cert-name" style="color: ${accent}; border-bottom-color: ${primary}33;">${escapeHtml(item.recipientName)}</div>`;
       case "AWARD_BADGE":
-        return `<div class="cert-badge" style="color: ${accent}; border-color: ${accent}66; background: ${accent}10;">${escapeHtml(item.awardTitle)}${item.tierLabel ? ` · ${escapeHtml(item.tierLabel)}` : ""}</div>`;
+        return `<div class="cert-badge" style="color: ${accent}; border-color: ${accent}66; background: ${accent}10;">${escapeHtml(item.awardTitle)}</div>`;
+      case "CATEGORY_DESCRIPTION": {
+        const desc = (template.categoryDescriptionOverride || "").trim() || (item.categoryDescription || "").trim();
+        return desc ? `<p class="cert-cat-desc">${escapeHtml(desc)}</p>` : "";
+      }
       case "CITATION":
-        return `<p class="cert-citation">${escapeHtml(item.citation)}</p>`;
+        return item.citation?.trim()
+          ? `<p class="cert-citation">${escapeHtml(item.citation.trim())}</p>`
+          : "";
       case "SCRIPTURE_VERSE":
         return template.scriptureVerse?.trim()
           ? `<div class="cert-scripture">"${escapeHtml(template.scriptureVerse.trim())}"</div>`
@@ -342,8 +364,9 @@ export const buildPrintableCertificatesDocument = (
         .cert-heading { font-size: 34px; font-weight: 800; letter-spacing: -0.025em; margin: 2px 0 6px; color: #0f172a; }
         .cert-sub { font-size: 14px; color: #64748b; margin-bottom: 10px; }
         .cert-name { font-size: 36px; font-weight: 800; margin: 4px 0 14px; border-bottom: 2px solid #e0e7ff; display: inline-block; padding: 0 28px 6px; }
-        .cert-badge { display: inline-block; border: 1.5px solid; padding: 7px 20px; border-radius: 999px; font-size: 15px; font-weight: 800; margin: 4px 0 12px; }
-        .cert-citation { font-size: 14px; line-height: 1.55; color: #334155; max-width: 650px; margin: 0 auto 14px; }
+        .cert-badge { display: inline-block; border: 1.5px solid; padding: 7px 20px; border-radius: 999px; font-size: 15px; font-weight: 800; margin: 4px 0 10px; }
+        .cert-cat-desc { font-size: 14px; line-height: 1.55; color: #334155; max-width: 650px; margin: 0 auto 14px; font-weight: 500; }
+        .cert-citation { font-size: 13px; line-height: 1.5; color: #475569; max-width: 650px; margin: 0 auto 14px; }
         .cert-scripture { font-size: 12px; font-style: italic; color: #64748b; margin: 0 auto 18px; max-width: 620px; }
         .cert-footer { width: 100%; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-top: 14px; font-size: 12px; color: #64748b; }
         .sig-block { min-width: 190px; text-align: center; flex: 1; }

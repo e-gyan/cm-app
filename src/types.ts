@@ -333,6 +333,7 @@ export type CertificateElementKey =
   | "PRESENTED_SUBTITLE"
   | "RECIPIENT_NAME"
   | "AWARD_BADGE"
+  | "CATEGORY_DESCRIPTION"
   | "CITATION"
   | "SCRIPTURE_VERSE"
   | "SIGNATURES";
@@ -349,6 +350,7 @@ export interface CertificateTemplateConfig {
   branchHeaderOverride?: string;
   headingText: string;
   presentedSubtitle: string;
+  categoryDescriptionOverride?: string;
   scriptureVerse: string;
   showDateStamp: boolean;
   dateStampText?: string;

@@ -562,12 +562,11 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
         branchName: resolveCertificateBranchName(m),
         churchUnitLabel,
         awardTitle: cat?.name || "Excellence Award",
-        tierLabel: asg.tier !== "WINNER" ? formatAwardTierLabel(asg.tier) : undefined,
-        citation:
-          asg.citation?.trim() ||
-          asg.metricSnapshot ||
-          cat?.description ||
+        categoryDescription:
+          cat?.description?.trim() ||
           "In grateful recognition of faithful participation throughout the year.",
+        tierLabel: undefined,
+        citation: "",
         year: localPlan.year,
         leadershipName: leaderSignatoryName,
         leadershipTitle: leaderSignatoryTitle,

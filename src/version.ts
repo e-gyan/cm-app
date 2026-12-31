@@ -16,16 +16,25 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.25.3";
-export const APP_RELEASE_NAME = "Oxford-Comma Household Formatting on Year-End Award Certificates";
+export const APP_VERSION = "1.25.4";
+export const APP_RELEASE_NAME = "Certificate Category Description Element and Clean Category-Only Printing";
 export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.25.4",
+    date: "2026-12-31",
+    title: "Certificate Category Description Element and Clean Category-Only Printing",
+    badge: "Current Release",
+    changes: [
+      "Added a toggleable, reorderable Category Description element right below the Award Category inside Settings -> Certificate Studio and Year-End Awards -> Dynamic Designer (with optional custom description override and live preview).",
+      "Cleaned up printed award certificates so they display only the award category and its category description right beneath it (removing internal attendance stats and extra tier tags from certificates).",
+    ],
+  },
+  {
     version: "1.25.3",
     date: "2026-12-31",
     title: "Oxford-Comma Household Formatting on Year-End Award Certificates",
-    badge: "Current Release",
     changes: [
       "Refined Year-End Awards household recipient formatting for 3 or more children to include 'and' before the final first name followed by the surname (e.g. 'Ama, Kofi, and Yaa Osei') across certificates, MC scripts, CSV exports, and award cards.",
     ],
