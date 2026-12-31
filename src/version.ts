@@ -16,16 +16,24 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.26.2";
-export const APP_RELEASE_NAME = "Lossless Archive Preservation and Full-Detail Restore";
+export const APP_VERSION = "1.26.3";
+export const APP_RELEASE_NAME = "Unified Desktop Row Actions Menu in People Hub";
 export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.26.3",
+    date: "2026-12-31",
+    title: "Unified Desktop Row Actions Menu in People Hub",
+    badge: "Current Release",
+    changes: [
+      "Consolidated the People Hub desktop table Actions column into a single clean Actions menu button per row that opens a smartly positioned popover with labeled options (Edit Profile, Attendance History, Spiritual Journey, Transfer Church or Branch, Manage Leave / Vacation, Archive Profile, Restore Profile, and Permanently Delete).",
+    ],
+  },
+  {
     version: "1.26.2",
     date: "2026-12-31",
     title: "Lossless Archive Preservation and Full-Detail Restore",
-    badge: "Current Release",
     changes: [
       "Added automatic pre-archive snapshot preservation (archivedSnapshot) across single archive, bulk archive, Teens graduation transfer, and status-based archiving so every child detail (prior status, church, branch, zone, role category, assigned shepherd, household and sibling links, date of birth, gender, parent contact, address, GPS, photo, vacation periods, care notes, promotion history, and attendance history) stays 100% intact.",
       "Protected archived children's household links from being stripped when active siblings' family links are edited, and prevented shepherd archiving from erasing archived children's historical shepherd references.",

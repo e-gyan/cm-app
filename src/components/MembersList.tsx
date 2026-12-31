@@ -56,6 +56,7 @@ import {
   Search,
   UserCheck,
   UserX,
+  MoreHorizontal,
 } from "lucide-react";
 import {
   updateMember,
@@ -304,6 +305,62 @@ const MembersList: React.FC<MembersListProps> = ({
     getEffectiveHumanIntelligenceConfig(data.settings).pastoralCare.enableJourneyTimeline;
   const [selectedHistoryMonth, setSelectedHistoryMonth] = useState<string | null>(null);
   const [historyStatusFilter, setHistoryStatusFilter] = useState<"ALL" | "PRESENT" | "ABSENT" | "VACATION">("ALL");
+
+  // DESKTOP UNIFIED ROW ACTIONS POPOVER STATE
+  const [desktopActionMenu, setDesktopActionMenu] = useState<{
+    member: Member;
+    isTeacherSection: boolean;
+    top: number;
+    left: number;
+    openUpward: boolean;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!desktopActionMenu) return;
+    const handleKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setDesktopActionMenu(null);
+    };
+    const handleResizeOrScroll = () => setDesktopActionMenu(null);
+    window.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", handleResizeOrScroll);
+    window.addEventListener("scroll", handleResizeOrScroll, true);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", handleResizeOrScroll);
+      window.removeEventListener("scroll", handleResizeOrScroll, true);
+    };
+  }, [desktopActionMenu]);
+
+  const toggleDesktopActionMenu = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    member: Member,
+    isTeacherSec: boolean,
+  ) => {
+    e.stopPropagation();
+    if (desktopActionMenu?.member.id === member.id) {
+      setDesktopActionMenu(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 224;
+    const estimatedHeight = 300;
+    const openUpward =
+      window.innerHeight - rect.bottom < estimatedHeight && rect.top > 240;
+    const top = openUpward
+      ? Math.max(12, rect.top - 6)
+      : Math.min(window.innerHeight - 16, rect.bottom + 6);
+    const left = Math.max(
+      12,
+      Math.min(window.innerWidth - menuWidth - 12, rect.right - menuWidth),
+    );
+    setDesktopActionMenu({
+      member,
+      isTeacherSection: isTeacherSec,
+      top,
+      left,
+      openUpward,
+    });
+  };
 
   React.useEffect(() => {
     setSelectedHistoryMonth(null);
@@ -1870,77 +1927,30 @@ const MembersList: React.FC<MembersListProps> = ({
 
                         {canManage && (
                           <td className="px-6 py-4 text-right">
-                            <div className="flex justify-end gap-2">
-                              {!isTeacherSection && (
-                                <button
-                                  onClick={() => setHistoryMemberId(member.id)}
-                                  className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                                  title="Attendance History"
-                                >
-                                  <LineChart size={16} />
-                                </button>
-                              )}
-                              {!isTeacherSection && enableJourneyTimeline && (
-                                <button
-                                  onClick={() => setJourneyMemberId(member.id)}
-                                  className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                                  title="Spiritual Journey and Pastoral Notes"
-                                >
-                                  <Heart size={16} />
-                                </button>
-                              )}
+                            <div className="flex justify-end">
                               <button
-                                onClick={() => openTransferModal(member)}
-                                className="p-2 text-fuchsia-600 hover:bg-fuchsia-50 rounded-lg transition-colors"
-                                title="Transfer"
+                                type="button"
+                                onClick={(e) =>
+                                  toggleDesktopActionMenu(e, member, isTeacherSection)
+                                }
+                                aria-haspopup="menu"
+                                aria-expanded={desktopActionMenu?.member.id === member.id}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                                  desktopActionMenu?.member.id === member.id
+                                    ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                                    : "bg-slate-50 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border-slate-200/90 hover:border-indigo-200"
+                                }`}
+                                title={`Actions for ${formatMemberDisplayName(member)}`}
                               >
-                                <ArrowRightLeft size={16} />
+                                <MoreHorizontal size={15} />
+                                <span>Actions</span>
+                                <ChevronDown
+                                  size={13}
+                                  className={`transition-transform duration-150 ${
+                                    desktopActionMenu?.member.id === member.id ? "rotate-180" : ""
+                                  }`}
+                                />
                               </button>
-                              <button
-                                onClick={() => openEditModal(member)}
-                                className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                                title="Edit"
-                              >
-                                <Edit2 size={16} />
-                              </button>
-                              {member.status === MemberStatus.ARCHIVED ? (
-                                <>
-                                  <button
-                                    onClick={() => restoreMember(member)}
-                                    className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
-                                    title="Restore"
-                                  >
-                                    <Undo2 size={16} />
-                                  </button>
-                                  <button
-                                    onClick={() =>
-                                      handleDeletePermanent(member)
-                                    }
-                                    className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                    title="Permanently Delete"
-                                  >
-                                    <Trash2 size={16} />
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <button onClick={() => {
-                                    setVacationMember(member);
-                                    setVacationStart(member.vacationStartDate || "");
-                                    setVacationEnd(member.vacationEndDate || "");
-                                  }}
-                                    className="p-2 text-indigo-400 bg-indigo-50 rounded-xl hover:bg-indigo-100 transition-colors shadow-sm"
-                                    title="Manage Leave/Vacation"
-                                  >
-                                    <Calendar size={18} />
-                                  </button>
-                                  <button onClick={() => archiveMember(member)} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                    title="Archive"
-                                  >
-                                    <Archive size={16} />
-                                  </button>
-                                </>
-                              )}
                             </div>
                           </td>
                         )}
@@ -4021,6 +4031,161 @@ const MembersList: React.FC<MembersListProps> = ({
       )}
 
       {getFilteredContent()}
+
+      {/* DESKTOP UNIFIED ROW ACTIONS POPOVER (PORTAL) */}
+      {desktopActionMenu && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-[155]"
+            onClick={() => setDesktopActionMenu(null)}
+          />
+          <div
+            role="menu"
+            style={{
+              position: "fixed",
+              top: desktopActionMenu.top,
+              left: desktopActionMenu.left,
+              transform: desktopActionMenu.openUpward ? "translateY(-100%)" : undefined,
+            }}
+            className="z-[160] w-56 rounded-2xl bg-white/95 backdrop-blur-xl shadow-2xl border border-slate-200/80 p-1.5 animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="px-2.5 py-1.5 border-b border-slate-100 mb-1">
+              <p className="text-[11px] font-extrabold text-slate-800 truncate">
+                {formatMemberDisplayName(desktopActionMenu.member)}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-400">
+                Select an action
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = desktopActionMenu.member;
+                setDesktopActionMenu(null);
+                openEditModal(target);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors text-left"
+            >
+              <Edit2 size={15} className="text-indigo-600 shrink-0" />
+              <span>Edit Profile</span>
+            </button>
+
+            {!desktopActionMenu.isTeacherSection && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const targetId = desktopActionMenu.member.id;
+                  setDesktopActionMenu(null);
+                  setHistoryMemberId(targetId);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors text-left"
+              >
+                <LineChart size={15} className="text-blue-600 shrink-0" />
+                <span>Attendance History</span>
+              </button>
+            )}
+
+            {!desktopActionMenu.isTeacherSection && enableJourneyTimeline && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const targetId = desktopActionMenu.member.id;
+                  setDesktopActionMenu(null);
+                  setJourneyMemberId(targetId);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-rose-50 hover:text-rose-700 transition-colors text-left"
+              >
+                <Heart size={15} className="text-rose-600 shrink-0" />
+                <span>Spiritual Journey</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = desktopActionMenu.member;
+                setDesktopActionMenu(null);
+                openTransferModal(target);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-fuchsia-50 hover:text-fuchsia-700 transition-colors text-left"
+            >
+              <ArrowRightLeft size={15} className="text-fuchsia-600 shrink-0" />
+              <span>Transfer Church or Branch</span>
+            </button>
+
+            {desktopActionMenu.member.status !== MemberStatus.ARCHIVED && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = desktopActionMenu.member;
+                  setDesktopActionMenu(null);
+                  setVacationMember(target);
+                  setVacationStart(target.vacationStartDate || "");
+                  setVacationEnd(target.vacationEndDate || "");
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors text-left"
+              >
+                <Calendar size={15} className="text-indigo-500 shrink-0" />
+                <span>Manage Leave / Vacation</span>
+              </button>
+            )}
+
+            <div className="my-1 border-t border-slate-100" />
+
+            {desktopActionMenu.member.status === MemberStatus.ARCHIVED ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = desktopActionMenu.member;
+                    setDesktopActionMenu(null);
+                    restoreMember(target);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition-colors text-left"
+                >
+                  <Undo2 size={15} className="text-emerald-600 shrink-0" />
+                  <span>Restore Profile</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = desktopActionMenu.member;
+                    setDesktopActionMenu(null);
+                    handleDeletePermanent(target);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 transition-colors text-left"
+                >
+                  <Trash2 size={15} className="text-red-600 shrink-0" />
+                  <span>Permanently Delete</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = desktopActionMenu.member;
+                  setDesktopActionMenu(null);
+                  archiveMember(target);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 transition-colors text-left"
+              >
+                <Archive size={15} className="text-rose-500 shrink-0" />
+                <span>Archive Profile</span>
+              </button>
+            )}
+          </div>
+        </>,
+        document.body,
+      )}
 
       {canManage && !isCreateModalOpen && !isEditModalOpen && (
         <button
