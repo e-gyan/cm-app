@@ -62,6 +62,7 @@ import {
   addMember,
   deleteMember,
   bulkArchiveMembers,
+  syncHouseholdLinks,
   bulkDeleteMembers,
   computeChildYearlyAttendance,
   getMemberVacationPeriods,
@@ -748,35 +749,12 @@ const MembersList: React.FC<MembersListProps> = ({
         }
 
         const linkedIdsToSync = [...linkedHouseholdIds];
-        const prevHouseholdId = original.householdId;
         setIsEditModalOpen(false);
         setEditingId(null);
         try {
           await updateMember(editingId, updatedMember);
-          // Sync shared householdId to all linked siblings
-          if (sharedHouseholdId && linkedIdsToSync.length > 0) {
-            for (const lid of linkedIdsToSync) {
-              const sib = data.members.find((mm) => mm.id === lid);
-              if (sib) {
-                await updateMember(lid, {
-                  householdId: sharedHouseholdId,
-                  householdName: cleanHouseholdName || sib.householdName,
-                });
-              }
-            }
-          }
-          // Unlink any sibling explicitly removed from this household
-          if (prevHouseholdId && !prevHouseholdId.startsWith("SOLO")) {
-            const removedSiblings = data.members.filter(
-              (mm) =>
-                mm.id !== editingId &&
-                mm.householdId === prevHouseholdId &&
-                !linkedIdsToSync.includes(mm.id),
-            );
-            for (const rem of removedSiblings) {
-              await updateMember(rem.id, { householdId: undefined });
-            }
-          }
+          // Atomically sync bidirectional household links across all linked siblings on both ends
+          await syncHouseholdLinks(editingId, linkedIdsToSync, cleanHouseholdName);
           await onUpdate();
           const bdayNow = isBirthdayThisWeek(updatedMember.birthDate);
           const promoNow = getPromotionStatus(updatedMember.assignedChurch as Church, updatedMember.birthDate);
@@ -868,16 +846,8 @@ const MembersList: React.FC<MembersListProps> = ({
               .catch(() => {});
           }
         }
-        if (sharedHouseholdId && linkedIdsToSync.length > 0) {
-          for (const lid of linkedIdsToSync) {
-            const sib = data.members.find((mm) => mm.id === lid);
-            if (sib) {
-              await updateMember(lid, {
-                householdId: sharedHouseholdId,
-                householdName: cleanHouseholdName || sib.householdName,
-              });
-            }
-          }
+        if (linkedIdsToSync.length > 0) {
+          await syncHouseholdLinks(newMember.id, linkedIdsToSync, cleanHouseholdName);
         }
         await onUpdate();
         const bdayNow = isBirthdayThisWeek(newMember.birthDate);
@@ -1699,15 +1669,43 @@ const MembersList: React.FC<MembersListProps> = ({
                                     );
                                   })()}
 
-                                  {member.householdName && (
-                                    <span
-                                      className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded"
-                                      title={`Household / Family: ${member.householdName}`}
-                                    >
-                                      <Home size={9} />
-                                      <span>{member.householdName}</span>
-                                    </span>
-                                  )}
+                                  {(() => {
+                                    const linkedSibs =
+                                      member.householdId && !member.householdId.startsWith("SOLO")
+                                        ? data.members.filter(
+                                            (mm) =>
+                                              mm.id !== member.id &&
+                                              mm.householdId === member.householdId &&
+                                              mm.status !== MemberStatus.ARCHIVED &&
+                                              mm.status !== MemberStatus.TRANSFERRED,
+                                          )
+                                        : [];
+                                    if (!member.householdName && linkedSibs.length === 0) return null;
+                                    const sibNames = linkedSibs.map((s) => s.name.split(" ")[0]);
+                                    const sibPreview =
+                                      sibNames.length <= 2
+                                        ? sibNames.join(", ")
+                                        : `${sibNames.slice(0, 2).join(", ")} +${sibNames.length - 2}`;
+                                    const badgeText = member.householdName
+                                      ? sibPreview
+                                        ? `${member.householdName} · ${sibPreview}`
+                                        : member.householdName
+                                      : `Linked: ${sibPreview}`;
+                                    const fullTooltip = linkedSibs.length > 0
+                                      ? `Household${member.householdName ? ` (${member.householdName})` : ""}: Linked with ${linkedSibs.map((s) => `${s.name} (${s.assignedChurch})`).join(", ")}`
+                                      : `Household / Family: ${member.householdName}`;
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditModal(member)}
+                                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 px-1.5 py-0.5 rounded transition-colors"
+                                        title={fullTooltip}
+                                      >
+                                        <Home size={9} className="shrink-0" />
+                                        <span className="truncate max-w-[170px]">{badgeText}</span>
+                                      </button>
+                                    );
+                                  })()}
 
                                   {member.parentPhone && (
                                     <a
@@ -2096,11 +2094,43 @@ const MembersList: React.FC<MembersListProps> = ({
                                   );
                                 })()}
 
-                                {member.householdName && (
-                                  <span className="text-xs px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-100 font-medium flex items-center gap-1">
-                                    <Home size={10} /> {member.householdName}
-                                  </span>
-                                )}
+                                {(() => {
+                                  const linkedSibs =
+                                    member.householdId && !member.householdId.startsWith("SOLO")
+                                      ? data.members.filter(
+                                          (mm) =>
+                                            mm.id !== member.id &&
+                                            mm.householdId === member.householdId &&
+                                            mm.status !== MemberStatus.ARCHIVED &&
+                                            mm.status !== MemberStatus.TRANSFERRED,
+                                        )
+                                      : [];
+                                  if (!member.householdName && linkedSibs.length === 0) return null;
+                                  const sibNames = linkedSibs.map((s) => s.name.split(" ")[0]);
+                                  const sibPreview =
+                                    sibNames.length <= 2
+                                      ? sibNames.join(", ")
+                                      : `${sibNames.slice(0, 2).join(", ")} +${sibNames.length - 2}`;
+                                  const badgeText = member.householdName
+                                    ? sibPreview
+                                      ? `${member.householdName} · ${sibPreview}`
+                                      : member.householdName
+                                    : `Linked: ${sibPreview}`;
+                                  const fullTooltip = linkedSibs.length > 0
+                                    ? `Household${member.householdName ? ` (${member.householdName})` : ""}: Linked with ${linkedSibs.map((s) => `${s.name} (${s.assignedChurch})`).join(", ")}`
+                                    : `Household / Family: ${member.householdName}`;
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditModal(member)}
+                                      title={fullTooltip}
+                                      className="text-xs px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-semibold flex items-center gap-1 transition-colors"
+                                    >
+                                      <Home size={10} className="shrink-0" />
+                                      <span className="truncate max-w-[180px]">{badgeText}</span>
+                                    </button>
+                                  );
+                                })()}
 
                                 {member.parentPhone && (
                                   <a

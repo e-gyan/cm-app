@@ -324,12 +324,13 @@ const fetchWithTimeout = async (
 };
 
 // Probe Python sidecar availability and active capabilities (never exposes URL or secrets)
-apiRouter.get("/py/status", async (_req, res) => {
+apiRouter.get("/py/status", async (req, res) => {
   const pyUrl = getPythonServiceUrl();
   if (!pyUrl) {
     res.json({
       configured: false,
       online: false,
+      hint: "PYTHON_SERVICE_URL is not set on the main app server environment. Add PYTHON_SERVICE_URL (your Render Python URL) and PY_SERVICE_SECRET in Render Environment Variables.",
       capabilities: {
         forecasting: false,
         excel_export: false,
@@ -340,12 +341,20 @@ apiRouter.get("/py/status", async (_req, res) => {
     return;
   }
 
+  const isWakeRequest = req.query?.wake === "1";
+  const timeoutMs = isWakeRequest ? 25000 : 6000;
+
   try {
-    const upstream = await fetchWithTimeout(`${pyUrl}/health`, { method: "GET" }, 2500);
+    const upstream = await fetchWithTimeout(
+      `${pyUrl}/health`,
+      { method: "GET", headers: getPythonServiceHeaders() },
+      timeoutMs,
+    );
     if (!upstream.ok) {
       res.json({
         configured: true,
         online: false,
+        hint: `Python sidecar responded with HTTP ${upstream.status}. Verify the Python service is Live on Render and PYTHON_SERVICE_URL points to its base URL.`,
         capabilities: {
           forecasting: false,
           excel_export: false,
@@ -372,6 +381,7 @@ apiRouter.get("/py/status", async (_req, res) => {
     res.json({
       configured: true,
       online: false,
+      hint: "PYTHON_SERVICE_URL is set, but the Python sidecar did not respond in time (Render free-tier instances sleep after 15m and take ~30s to wake). Click Wake and Check Sidecar to wake it.",
       capabilities: {
         forecasting: false,
         excel_export: false,
@@ -421,7 +431,7 @@ apiRouter.post("/py/forecast", async (req, res) => {
           church_label: churchLabel,
         }),
       },
-      4500,
+      15000,
     );
     if (!upstream.ok) {
       res.status(503).json({ fallback: true, error: "Python forecast service unavailable." });

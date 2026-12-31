@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.25.0";
-export const APP_RELEASE_NAME = "Phase 3 Compute: Optional Python FastAPI Sidecar for Forecasting, Excel, PDF, and Portrait Cutout";
-export const APP_BUILD_DATE = "2026-12-30";
+export const APP_VERSION = "1.25.1";
+export const APP_RELEASE_NAME = "Bidirectional Household Sync, Firestore Login Fix, and Render Sidecar Cold-Start Support";
+export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
+  {
+    version: "1.25.1",
+    date: "2026-12-31",
+    title: "Bidirectional Household Sync, Firestore Login Fix, and Render Sidecar Cold-Start Support",
+    badge: "Current Release",
+    changes: [
+      "Added atomic bidirectional household linking (syncHouseholdLinks) so attaching a child to one or more children immediately syncs the shared household ID, family name, and visible Linked Siblings badge on every connected child's profile without re-linking from the other side.",
+      "Updated firestore.rules to align with cm-app's Name and Passcode login, Direct Access Links, and Google Sign-In while keeping strict schema validation on appData/main and all 7 appShards/* document types.",
+      "Extended Python sidecar status wake timeout to 25 seconds (?wake=1) for Render free-tier cold starts and added clear Not Configured vs. Waking/Offline diagnostics in Settings -> Cloud Sync.",
+    ],
+  },
   {
     version: "1.25.0",
     date: "2026-12-30",
     title: "Phase 3 Compute: Optional Python FastAPI Sidecar for Forecasting, Excel, PDF, and Portrait Cutout",
-    badge: "Current Release",
     changes: [
       "Added a standalone Python FastAPI microservice (python-service/main.py, requirements.txt, requirements-full.txt, Dockerfile) providing Zero-PII damped Holt-Winters seasonal attendance forecasting, styled multi-sheet Excel (.xlsx) workbook export via openpyxl, optional server-side WeasyPrint PDF certificate packs, and optional rembg portrait cutout.",
       "Added authenticated, Zero-PII Express proxy routes (/api/py/status, /api/py/forecast, /api/py/export-excel, /api/py/cutout) in server/routes/api.ts protected by optional X-Py-Service-Key shared secret.",

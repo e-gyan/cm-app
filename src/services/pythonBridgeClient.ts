@@ -10,6 +10,7 @@ export interface PythonServiceStatus {
   online: boolean;
   version?: string;
   pythonVersion?: string;
+  hint?: string;
   capabilities: PythonCapabilities;
 }
 
@@ -80,6 +81,7 @@ const STATUS_TTL_MS = 60_000;
 
 export const getPythonComputeStatus = async (
   forceRefresh: boolean = false,
+  wake: boolean = false,
 ): Promise<PythonServiceStatus> => {
   if (typeof window !== "undefined" && navigator.onLine === false) {
     return OFFLINE_STATUS;
@@ -90,7 +92,7 @@ export const getPythonComputeStatus = async (
   }
 
   try {
-    const res = await fetch("/api/py/status", {
+    const res = await fetch(wake ? "/api/py/status?wake=1" : "/api/py/status", {
       method: "GET",
       credentials: "same-origin",
     });
@@ -105,6 +107,7 @@ export const getPythonComputeStatus = async (
       online: Boolean(data?.online),
       version: data?.version,
       pythonVersion: data?.pythonVersion,
+      hint: data?.hint,
       capabilities: {
         forecasting: Boolean(data?.capabilities?.forecasting),
         excel_export: Boolean(data?.capabilities?.excel_export),

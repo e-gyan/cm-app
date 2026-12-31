@@ -1,6 +1,6 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.25.0-indigo.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.25.1-indigo.svg)](src/version.ts)
 [![Release](https://img.shields.io/badge/release-Python%20FastAPI%20Sidecar%20%2B%20Shards-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
@@ -98,7 +98,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **Desktop and Mobile Multi-Selection and Bulk Operations**: Supports Select All, per-card checkboxes on mobile, and a viewport-anchored sliding bulk action bar for bulk registration, role and status modification, gender assignment, branch assignment, and 0ms archiving or deletion.
 - **Ministerial Shepherd Role Categories and Yearless Shepherd Birthdays**: Supports `Pastor`, `Rev.`, and `Bishop` in the Shepherd Role Category (`MemberType`) across People Hub, Bulk Modify, Attendance, Dashboard, Analytics, Outreach, Shepherd Allocation, and Reports (prefixing titles while keeping login title-free), and lets shepherds record birthdays with Day (DD) and Month only without requiring a year.
 - **Incomplete Child Profile Alerts**: Detects children missing DOB, Parent Contact, or Gender, displaying a summary alert bar, a one-tap **Filter Incomplete** toggle, and clickable missing-field badges that open the profile editor.
-- **Multi-Link Household Picker and Focus-Triggered GPS**: When adding or editing a child, lets users choose a category (Member, FNF, First Timer, Not Member, or All) and link multiple children into one shared household, while engaging the GPS field requests location permission to capture exact coordinates automatically.
+- **Bidirectional Multi-Link Household Picker and Focus-Triggered GPS**: Linking a child to one or more children atomically syncs the shared household ID, family name, and visible linked-sibling badges across every connected child on both ends (including merging existing family groups cleanly), while engaging the GPS field requests location permission to capture exact coordinates automatically.
 - **Same-Day Transfer Reconciliation, Pre-Restore Review, and UJ-to-Teens Graduation**: Moving a marked child to another church transfers their same-day attendance record automatically; transferring a UJ child to **Teens** records the graduation and automatically archives the profile; restoring an archived profile opens a **Review and Restore Profile** modal that checks compatibility with current churches, branches, role categories, and shepherds before returning the child visibly to People Hub.
 
 ### Outreach Hub (`OutreachHub.tsx`)

@@ -1541,6 +1541,138 @@ export const updateMember = async (id: string, updates: Partial<Member>) => {
   return { success: true, message: "" };
 };
 
+/**
+ * Atomically synchronizes bidirectional household/sibling links across all
+ * connected children so attaching Child A to Child B (or an existing family)
+ * immediately reflects on every linked child on both ends.
+ */
+export const syncHouseholdLinks = async (
+  primaryMemberId: string,
+  desiredLinkedIds: string[],
+  explicitHouseholdName?: string,
+) => {
+  const current = memoryCache || (await loadData());
+  const allMembers = [...(current.members || [])];
+  const primary = allMembers.find((m) => m.id === primaryMemberId);
+  if (!primary) return { success: false };
+
+  const cleanDesired = Array.from(
+    new Set((desiredLinkedIds || []).filter((id) => id && id !== primaryMemberId)),
+  );
+  const prevHouseholdId =
+    primary.householdId && !primary.householdId.startsWith("SOLO")
+      ? primary.householdId
+      : undefined;
+  const trimmedName = (explicitHouseholdName || "").trim() || undefined;
+
+  let nextMembers: Member[];
+
+  if (cleanDesired.length > 0) {
+    // Collect any existing non-SOLO household IDs belonging to the linked children
+    // so merging into an existing family keeps all existing siblings connected too
+    const linkedHouseholdIds = new Set<string>();
+    cleanDesired.forEach((lid) => {
+      const sib = allMembers.find((m) => m.id === lid);
+      if (sib?.householdId && !sib.householdId.startsWith("SOLO")) {
+        linkedHouseholdIds.add(sib.householdId);
+      }
+    });
+
+    // Determine who was explicitly removed from primary's previous household
+    const explicitlyRemovedIds = new Set<string>();
+    if (prevHouseholdId) {
+      allMembers.forEach((m) => {
+        if (
+          m.id !== primaryMemberId &&
+          m.householdId === prevHouseholdId &&
+          !cleanDesired.includes(m.id)
+        ) {
+          explicitlyRemovedIds.add(m.id);
+        }
+      });
+    }
+
+    // Full transitive cluster = primary + desired linked children + siblings already sharing linked children's households
+    const clusterIds = new Set<string>([primaryMemberId, ...cleanDesired]);
+    allMembers.forEach((m) => {
+      if (
+        !explicitlyRemovedIds.has(m.id) &&
+        m.householdId &&
+        linkedHouseholdIds.has(m.householdId) &&
+        m.status !== MemberStatus.ARCHIVED &&
+        m.status !== MemberStatus.TRANSFERRED
+      ) {
+        clusterIds.add(m.id);
+      }
+    });
+
+    // Pick ONE canonical householdId and ONE canonical householdName across the whole cluster
+    const existingClusterHouseholdId =
+      prevHouseholdId || Array.from(linkedHouseholdIds)[0];
+    const sharedHouseholdId = existingClusterHouseholdId || `FAM-${Date.now()}`;
+
+    const existingClusterName =
+      trimmedName ||
+      primary.householdName?.trim() ||
+      allMembers
+        .find((m) => clusterIds.has(m.id) && m.householdName?.trim())
+        ?.householdName?.trim() ||
+      undefined;
+
+    nextMembers = allMembers.map((m) => {
+      if (clusterIds.has(m.id)) {
+        return {
+          ...m,
+          householdId: sharedHouseholdId,
+          householdName: existingClusterName,
+        };
+      }
+      if (explicitlyRemovedIds.has(m.id)) {
+        const clone = { ...m };
+        delete clone.householdId;
+        return clone;
+      }
+      return m;
+    });
+  } else {
+    // Primary has no linked children selected: remove primary from old household
+    const remainingOldSiblings = prevHouseholdId
+      ? allMembers.filter(
+          (m) => m.id !== primaryMemberId && m.householdId === prevHouseholdId,
+        )
+      : [];
+    const dissolveOldHousehold = remainingOldSiblings.length <= 1;
+
+    nextMembers = allMembers.map((m) => {
+      if (m.id === primaryMemberId) {
+        const clone = { ...m };
+        delete clone.householdId;
+        if (trimmedName) clone.householdName = trimmedName;
+        else delete clone.householdName;
+        return clone;
+      }
+      if (dissolveOldHousehold && prevHouseholdId && m.householdId === prevHouseholdId) {
+        const clone = { ...m };
+        delete clone.householdId;
+        return clone;
+      }
+      return m;
+    });
+  }
+
+  // Re-run continuous shepherd allocations so linked household siblings can share shepherds cleanly
+  const rebalanced = ensureContinuousMemberAllocations(nextMembers).members;
+  const sanitizedMembers: Member[] = JSON.parse(JSON.stringify(rebalanced));
+
+  memoryCache = { ...current, members: sanitizedMembers };
+  saveLocalCache(memoryCache);
+  notifySubscribers(memoryCache);
+  emitCoherence("MEMBERS", "household_links_synced", memoryCache);
+  scheduleInstantSync({ members: sanitizedMembers });
+
+  return { success: true };
+};
+
 export const deleteMember = async (id: string) => {
   const current = memoryCache || (await loadData());
   const members = current.members.filter((m) => m.id !== id);
