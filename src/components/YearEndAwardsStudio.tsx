@@ -17,6 +17,7 @@ import {
   computeAllChildAwardMetrics,
   computeAwardCandidatesForCategory,
   formatAwardTierLabel,
+  resolveAwardRecipientDisplayName,
   generateAwardsCeremonyText,
   generateAwardsCsv,
 } from "../services/awardsEngine";
@@ -557,7 +558,7 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
 
       return {
         template,
-        recipientName: m?.name || "Recipient",
+        recipientName: resolveAwardRecipientDisplayName(asg, data.members, cat),
         branchName: resolveCertificateBranchName(m),
         churchUnitLabel,
         awardTitle: cat?.name || "Excellence Award",
@@ -1206,7 +1207,11 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                     localPlan.assignments
                       .filter((a) => a.categoryId === activeCategory.id)
                       .map((asg) => {
-                        const recipient = memberById.get(asg.memberId);
+                        const recipientDisplay = resolveAwardRecipientDisplayName(
+                          asg,
+                          data.members,
+                          activeCategory,
+                        );
                         return (
                           <div
                             key={asg.id}
@@ -1215,7 +1220,7 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="font-extrabold text-sm text-slate-900 truncate">
-                                  {recipient?.name || "Recipient"}
+                                  {recipientDisplay}
                                 </div>
                                 {asg.metricSnapshot && (
                                   <div className="text-[11px] font-semibold text-indigo-700 mt-0.5">
@@ -1746,7 +1751,11 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                         </div>
                         <div className="space-y-1.5">
                           {catAwards.map((asg, i) => {
-                            const m = memberById.get(asg.memberId);
+                            const recipientDisplay = resolveAwardRecipientDisplayName(
+                              asg,
+                              data.members,
+                              cat,
+                            );
                             return (
                               <div
                                 key={asg.id}
@@ -1754,7 +1763,7 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-extrabold text-slate-900">
-                                    {i + 1}. {m?.name || "Recipient"}
+                                    {i + 1}. {recipientDisplay}
                                   </span>
                                   <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
                                     {formatAwardTierLabel(asg.tier)}

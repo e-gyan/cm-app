@@ -1435,7 +1435,9 @@ export const addMembers = async (newMembersList: Member[]) => {
 export const updateMember = async (id: string, updates: Partial<Member>) => {
   const current = memoryCache || (await loadData());
   const targetMember = current.members.find((m) => m.id === id);
-  const explicitUnassign = updates.assignedTeacherId === "UNASSIGNED";
+  const explicitUnassign =
+    updates.assignedTeacherId === "UNASSIGNED" ||
+    ("assignedTeacherId" in updates && !updates.assignedTeacherId);
   let members = current.members.map((m) => {
     if (m.id === id) {
       const up = { ...m, ...updates };

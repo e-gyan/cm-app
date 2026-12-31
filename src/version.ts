@@ -16,16 +16,33 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.25.1";
-export const APP_RELEASE_NAME = "Bidirectional Household Sync, Firestore Login Fix, and Render Sidecar Cold-Start Support";
+export const APP_VERSION = "1.25.3";
+export const APP_RELEASE_NAME = "Oxford-Comma Household Formatting on Year-End Award Certificates";
 export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.25.3",
+    date: "2026-12-31",
+    title: "Oxford-Comma Household Formatting on Year-End Award Certificates",
+    badge: "Current Release",
+    changes: [
+      "Refined Year-End Awards household recipient formatting for 3 or more children to include 'and' before the final first name followed by the surname (e.g. 'Ama, Kofi, and Yaa Osei') across certificates, MC scripts, CSV exports, and award cards.",
+    ],
+  },
+  {
+    version: "1.25.2",
+    date: "2026-12-31",
+    title: "Manual-Only FNF/First Timer Shepherds and Multi-Child Household Certificate Formatting",
+    changes: [
+      "Preserved manual shepherd assignments on FNFs and First Timers during shepherd allocation rebalancing (never auto-assigned and never overwritten), and fixed clearing/unassigning a shepherd in People Hub so users can freely assign, change, or remove an assigned shepherd anytime.",
+      "Updated Year-End Awards household recipient formatting (formatHouseholdAwardRecipientName) so households with 3 or more children print their first names separated by commas followed by their surname(s) across certificates, MC scripts, CSV exports, and award cards.",
+    ],
+  },
+  {
     version: "1.25.1",
     date: "2026-12-31",
     title: "Bidirectional Household Sync, Firestore Login Fix, and Render Sidecar Cold-Start Support",
-    badge: "Current Release",
     changes: [
       "Added atomic bidirectional household linking (syncHouseholdLinks) so attaching a child to one or more children immediately syncs the shared household ID, family name, and visible Linked Siblings badge on every connected child's profile without re-linking from the other side.",
       "Updated firestore.rules to align with cm-app's Name and Passcode login, Direct Access Links, and Google Sign-In while keeping strict schema validation on appData/main and all 7 appShards/* document types.",

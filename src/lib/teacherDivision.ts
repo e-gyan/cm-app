@@ -482,13 +482,9 @@ export const autoAllocateChildrenForChurch = (
   });
 
   const updatedMembers = allMembers.map((m) => {
-    // Unassign FNFs and Visitors if they currently have an assigned shepherd
-    if (isFnfOrVisitor(m) && m.assignedTeacherId) {
-      const up = { ...m };
-      delete up.assignedTeacherId;
-      up.assignedTeacherId = undefined;
-      setHookedTeacherId(up, undefined);
-      return up;
+    // Preserve any manually assigned shepherd on FNFs and Visitors (never auto-assign or wipe manual assignment)
+    if (isFnfOrVisitor(m)) {
+      return m;
     }
     if (childToShepherdMap.has(m.id)) {
       const assignedTeacherId = childToShepherdMap.get(m.id);

@@ -698,9 +698,13 @@ const MembersList: React.FC<MembersListProps> = ({
       // UPDATE EXISTING
       const original = data.members.find((m) => m.id === editingId);
       if (original) {
-        const assignedShepherd = (formData as any).assignedTeacherId !== undefined
-          ? (formData as any).assignedTeacherId || undefined
-          : original.assignedTeacherId;
+        const rawAssignedShepherd = (formData as any).assignedTeacherId;
+        const assignedShepherd =
+          rawAssignedShepherd === ""
+            ? "UNASSIGNED"
+            : rawAssignedShepherd !== undefined
+              ? rawAssignedShepherd || "UNASSIGNED"
+              : original.assignedTeacherId;
 
         let sharedHouseholdId = original.householdId;
         const cleanHouseholdName = formData.householdName?.trim() || undefined;
@@ -724,7 +728,10 @@ const MembersList: React.FC<MembersListProps> = ({
           householdName: cleanHouseholdName,
         } as Member;
 
-        setHookedTeacherId(updatedMember, assignedShepherd);
+        setHookedTeacherId(
+          updatedMember,
+          assignedShepherd === "UNASSIGNED" ? undefined : assignedShepherd,
+        );
 
         // Check for promotion/transfer
         if (original.assignedChurch !== formData.assignedChurch) {
@@ -3039,7 +3046,7 @@ const MembersList: React.FC<MembersListProps> = ({
                 onChange={(e) =>
                   setFormData({
                     ...formData,
-                    assignedTeacherId: e.target.value || undefined,
+                    assignedTeacherId: e.target.value,
                   })
                 }
               >
@@ -3063,7 +3070,9 @@ const MembersList: React.FC<MembersListProps> = ({
               </div>
             </div>
             <p className="text-[11px] text-slate-400 mt-1 ml-1">
-              Changes persist directly to the database and reflect across Shepherd Allocation and Attendance.
+              {formData.type === MemberType.FNF || formData.type === MemberType.VISITOR
+                ? "FNFs and First Timers stay unassigned unless you manually pick a shepherd here. You can modify or clear this anytime."
+                : "Changes persist directly to the database and reflect across Shepherd Allocation and Attendance."}
             </p>
           </div>
         )}
@@ -4267,7 +4276,11 @@ const MembersList: React.FC<MembersListProps> = ({
                           }
                           className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800"
                         >
-                          <option value="">Auto-Allocate Shepherd</option>
+                          <option value="">
+                            {restoreDraft.type === MemberType.FNF || restoreDraft.type === MemberType.VISITOR
+                              ? "Leave Unassigned (Manual Assignment Only)"
+                              : "Auto-Allocate Shepherd"}
+                          </option>
                           {shepherdsForSelectedChurch.map((s) => (
                             <option key={s.id} value={s.id}>
                               {formatMemberDisplayName(s)}

@@ -554,9 +554,13 @@ export const computeAwardCandidatesForCategory = (params: {
         const totalEff = group.reduce((sum, x) => sum + x.effectiveTotal, 0);
         const combinedRate = totalEff > 0 ? Math.round((totalAtt / totalEff) * 100) : 0;
         const primary = [...group].sort((a, b) => b.attended - a.attended)[0];
+        const formattedSiblings = formatHouseholdAwardRecipientName(
+          group.map((g) => g.member),
+        );
         const householdName =
-          primary.member.householdName ||
-          group.map((g) => g.member.name.split(" ")[0]).join(" and ");
+          group.length >= 3
+            ? formattedSiblings
+            : primary.member.householdName || formattedSiblings;
 
         results.push({
           member: primary.member,
@@ -566,7 +570,7 @@ export const computeAwardCandidatesForCategory = (params: {
           score: combinedRate * 10 + totalAtt,
           eligible: totalAtt >= minSundaysThreshold,
           proofSummary: `${totalAtt}/${totalEff} combined Sundays (${combinedRate}%) across ${group.length} siblings`,
-          secondaryDetail: `Children: ${group.map((g) => g.member.name).join(", ")}`,
+          secondaryDetail: `Children: ${formattedSiblings}`,
           assignedShepherdName: primary.assignedShepherdName,
           existingAwardCount: awardsCountByMember.get(primary.member.id) || 0,
           metrics: primary,
@@ -608,6 +612,118 @@ export const computeAwardCandidatesForCategory = (params: {
   }
 };
 
+/**
+ * Formats household children's names for Year-End Awards and Certificates:
+ * - 1 child: "Ama Mensah"
+ * - 2 children (same surname): "Ama and Kofi Mensah"
+ * - 3+ children (same surname): "Ama, Kofi, Yaa Mensah" (first names separated by ',' then surname)
+ * - Mixed surnames: groups siblings sharing a surname cleanly ("Ama, Kofi Mensah, Yaa Osei")
+ */
+export const formatHouseholdAwardRecipientName = (householdMembers: Member[]): string => {
+  const cleanList = (householdMembers || []).filter((m) => m && m.name && m.name.trim());
+  if (cleanList.length === 0) return "Recipient";
+  if (cleanList.length === 1) return cleanList[0].name.trim();
+
+  const parsed = cleanList.map((m) => {
+    const parts = m.name.trim().split(/\s+/);
+    if (parts.length === 1) {
+      return { first: parts[0], given: parts[0], surname: "", full: m.name.trim() };
+    }
+    return {
+      first: parts[0],
+      given: parts.slice(0, -1).join(" "),
+      surname: parts[parts.length - 1],
+      full: m.name.trim(),
+    };
+  });
+
+  const groups: Array<{ surname: string; items: typeof parsed }> = [];
+  const groupIdx = new Map<string, number>();
+
+  parsed.forEach((p) => {
+    const key = p.surname.toLowerCase();
+    if (p.surname && groupIdx.has(key)) {
+      groups[groupIdx.get(key)!].items.push(p);
+    } else {
+      const idx = groups.length;
+      groups.push({ surname: p.surname, items: [p] });
+      if (p.surname) groupIdx.set(key, idx);
+    }
+  });
+
+  const formatGroupFirstNames = (items: typeof parsed): string[] => {
+    const counts = new Map<string, number>();
+    items.forEach((it) => {
+      const k = it.first.toLowerCase();
+      counts.set(k, (counts.get(k) || 0) + 1);
+    });
+    return items.map((it) =>
+      (counts.get(it.first.toLowerCase()) || 0) > 1 ? it.given : it.first,
+    );
+  };
+
+  // Helper: joins a list with Oxford comma + "and" for 3+ items ("Ama, Kofi, and Yaa")
+  const joinWithAnd = (items: string[]): string => {
+    if (items.length === 0) return "";
+    if (items.length === 1) return items[0];
+    if (items.length === 2) return `${items[0]} and ${items[1]}`;
+    return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+  };
+
+  if (cleanList.length === 2) {
+    if (groups.length === 1 && groups[0].surname) {
+      const fNames = formatGroupFirstNames(groups[0].items);
+      return `${fNames[0]} and ${fNames[1]} ${groups[0].surname}`;
+    }
+    return `${parsed[0].full} and ${parsed[1].full}`;
+  }
+
+  // 3 or more children: separate first names with commas and "and" before the last, followed by surname(s)
+  // e.g. "Ama, Kofi, and Yaa Osei"
+  const formattedGroups = groups.map((g) => {
+    if (!g.surname) {
+      return joinWithAnd(g.items.map((it) => it.full));
+    }
+    const fNames = formatGroupFirstNames(g.items);
+    return `${joinWithAnd(fNames)} ${g.surname}`;
+  });
+
+  return joinWithAnd(formattedGroups);
+};
+
+/**
+ * Resolves the exact award recipient display name for certificates, MC script, CSV, and UI cards.
+ * For Faithful Household awards (or any assignment with a householdId), formats all linked siblings cleanly.
+ */
+export const resolveAwardRecipientDisplayName = (
+  assignment: AwardAssignment,
+  allMembers: Member[],
+  category?: AwardCategoryConfig,
+): string => {
+  const primary = allMembers.find((m) => m.id === assignment.memberId);
+  const effectiveHouseholdId =
+    assignment.householdId ||
+    (category?.metricKey === "FAITHFUL_HOUSEHOLD" ? primary?.householdId : undefined);
+
+  if (effectiveHouseholdId && !effectiveHouseholdId.startsWith("SOLO")) {
+    const householdKids = allMembers
+      .filter(
+        (m) =>
+          m.householdId === effectiveHouseholdId &&
+          m.status !== MemberStatus.ARCHIVED &&
+          m.status !== MemberStatus.TRANSFERRED &&
+          !isStaffOrTeacher(m),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    if (householdKids.length >= 2) {
+      return formatHouseholdAwardRecipientName(householdKids);
+    }
+  }
+
+  return primary?.name || "Recipient";
+};
+
 export const formatAwardTierLabel = (tier: AwardTier): string => {
   if (tier === "RUNNER_UP") return "Runner-Up";
   if (tier === "HONORABLE_MENTION") return "Honorable Mention";
@@ -635,8 +751,7 @@ export const generateAwardsCeremonyText = (params: {
 
     lines.push(`*${cat.name}*`);
     catAwards.forEach((asg, idx) => {
-      const m = memberById.get(asg.memberId);
-      const name = m ? m.name : "Recipient";
+      const name = resolveAwardRecipientDisplayName(asg, members, cat);
       const tierTag = asg.tier === "WINNER" ? "" : ` (${formatAwardTierLabel(asg.tier)})`;
       lines.push(`${idx + 1}. ${name}${tierTag}`);
       if (asg.citation?.trim()) {
@@ -672,15 +787,15 @@ export const generateAwardsCsv = (params: {
   ];
 
   plan.assignments.forEach((asg) => {
-    const m = memberById.get(asg.memberId);
     const cat = categoryById.get(asg.categoryId);
+    const recipientName = resolveAwardRecipientDisplayName(asg, members, cat);
     rows.push(
       [
         escapeCsv(String(plan.year)),
         escapeCsv(churchLabel),
         escapeCsv(cat?.name || asg.categoryId),
         escapeCsv(formatAwardTierLabel(asg.tier)),
-        escapeCsv(m?.name || "Recipient"),
+        escapeCsv(recipientName),
         escapeCsv(asg.citation || ""),
         escapeCsv(asg.metricSnapshot || ""),
       ].join(","),
