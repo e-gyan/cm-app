@@ -62,6 +62,9 @@ import {
   addMember,
   deleteMember,
   bulkArchiveMembers,
+  bulkRestoreMembers,
+  buildArchiveSnapshot,
+  mergeRestoredMemberFromSnapshot,
   syncHouseholdLinks,
   bulkDeleteMembers,
   computeChildYearlyAttendance,
@@ -882,7 +885,10 @@ const MembersList: React.FC<MembersListProps> = ({
     if (memberToArchive) {
       const target = memberToArchive;
       setMemberToArchive(null);
-      updateMember(target.id, { ...target, status: MemberStatus.ARCHIVED }).catch((err) => {
+      updateMember(target.id, {
+        status: MemberStatus.ARCHIVED,
+        archivedSnapshot: buildArchiveSnapshot(target, "ARCHIVED"),
+      }).catch((err) => {
         console.error("Failed to archive member:", err);
       });
       onUpdate();
@@ -948,18 +954,26 @@ const MembersList: React.FC<MembersListProps> = ({
     const updatedMember: Member = {
       ...transferMember,
       assignedChurch: targetChurch,
-      branchId: targetBranch || undefined,
-      zoneId: targetZone || undefined,
-      assignedTeacherId: isTeensTransfer ? undefined : transferMember.assignedTeacherId,
+      branchId: targetBranch || transferMember.branchId || undefined,
+      zoneId: targetZone || transferMember.zoneId || undefined,
+      // Keep assignedTeacherId and all child details intact so a future restore recovers everything seamlessly
+      assignedTeacherId: transferMember.assignedTeacherId,
       status: isArchiving ? MemberStatus.ARCHIVED : transferMember.status,
+      ...(isArchiving
+        ? {
+            archivedSnapshot:
+              transferMember.archivedSnapshot ||
+              buildArchiveSnapshot(
+                transferMember,
+                isTeensTransfer ? "TEENS_TRANSFER" : "ARCHIVED",
+              ),
+          }
+        : {}),
       promotionHistory: [
         ...(transferMember.promotionHistory || []),
         promotion,
       ],
     };
-    if (isTeensTransfer) {
-      setHookedTeacherId(updatedMember, undefined);
-    }
 
     const mId = transferMember.id;
     const memberName = formatMemberDisplayName(transferMember);
@@ -1008,6 +1022,7 @@ const MembersList: React.FC<MembersListProps> = ({
       data.settings,
       activeChurch,
       activeBranchId,
+      data.attendance,
     );
     setRestoreCandidate(member);
     setRestoreAudit(audit);
@@ -1020,8 +1035,7 @@ const MembersList: React.FC<MembersListProps> = ({
     const targetChurch = restoreDraft.assignedChurch;
     const targetRole = restoreDraft.type;
     const targetStatus = restoreDraft.status;
-    const updatedProfile: Partial<Member> = {
-      ...restoreCandidate,
+    const updatedProfile = mergeRestoredMemberFromSnapshot(restoreCandidate, {
       assignedChurch: targetChurch,
       branchId: restoreDraft.branchId || restoreCandidate.branchId,
       zoneId: restoreDraft.zoneId || restoreCandidate.zoneId,
@@ -1031,7 +1045,7 @@ const MembersList: React.FC<MembersListProps> = ({
       birthDate: restoreDraft.birthDate || restoreCandidate.birthDate,
       parentPhone: restoreDraft.parentPhone || restoreCandidate.parentPhone,
       gender: restoreDraft.gender || restoreCandidate.gender,
-    };
+    });
 
     updateMember(restoreCandidate.id, updatedProfile).catch(console.error);
     setRestoreCandidate(null);
@@ -1050,10 +1064,30 @@ const MembersList: React.FC<MembersListProps> = ({
 
     setToastMessage({
       title: "Restored Successfully",
-      message: `${restoredName} is now active in ${targetChurch} (${targetRole} · ${targetStatus}).`,
+      message: `${restoredName} was restored with all details intact in ${targetChurch} (${targetRole} · ${targetStatus}).`,
     });
     setTimeout(() => setToastMessage(null), 4000);
     onUpdate();
+  };
+
+  const handleBulkRestore = () => {
+    if (selectedIds.size === 0) return;
+    const ids = Array.from(selectedIds);
+    const count = ids.length;
+    setSelectedIds(new Set());
+    bulkRestoreMembers(ids)
+      .then(() => {
+        setFilter("CM");
+        setToastMessage({
+          title: "Restored Successfully",
+          message: `${count} archived ${count === 1 ? "profile was" : "profiles were"} restored with all preserved details intact.`,
+        });
+        setTimeout(() => setToastMessage(null), 4000);
+        onUpdate();
+      })
+      .catch((err) => {
+        console.error("Failed to bulk restore members:", err);
+      });
   };
 
   const handleAddVacationPeriod = async () => {
@@ -3955,13 +3989,22 @@ const MembersList: React.FC<MembersListProps> = ({
                   <Archive size={14} /> Archive
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleBulkDelete}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <Trash2 size={14} /> Delete
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={handleBulkRestore}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Undo2 size={14} /> Restore
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBulkDelete}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 font-bold text-xs whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Trash2 size={14} /> Delete
+                  </button>
+                </>
               )}
             </SmoothHorizontalMenu>
             <button
@@ -4144,6 +4187,62 @@ const MembersList: React.FC<MembersListProps> = ({
                   </div>
                 )}
 
+                {restoreAudit.preservedSummary && (
+                  <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-indigo-900 uppercase tracking-wide">
+                        Preserved Details Ready to Restore
+                      </span>
+                      {restoreAudit.preservedSummary.archivedAt && (
+                        <span className="text-[10px] font-bold text-indigo-600">
+                          Archived {new Date(restoreAudit.preservedSummary.archivedAt).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800">
+                        Prior Status: {restoreAudit.preservedSummary.previousStatus}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800">
+                        Attendance History: {restoreAudit.preservedSummary.attendanceCount} {restoreAudit.preservedSummary.attendanceCount === 1 ? "session" : "sessions"}
+                      </span>
+                      {restoreAudit.preservedSummary.hasPhoto && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-700">
+                          Photo Intact
+                        </span>
+                      )}
+                      {(restoreAudit.preservedSummary.householdLabel ||
+                        restoreAudit.preservedSummary.siblingNames.length > 0) && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-700">
+                          Household{restoreAudit.preservedSummary.siblingNames.length > 0
+                            ? `: ${restoreAudit.preservedSummary.siblingNames.slice(0, 2).join(", ")}${restoreAudit.preservedSummary.siblingNames.length > 2 ? ` +${restoreAudit.preservedSummary.siblingNames.length - 2}` : ""}`
+                            : `: ${restoreAudit.preservedSummary.householdLabel}`}
+                        </span>
+                      )}
+                      {restoreAudit.preservedSummary.vacationCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-700">
+                          {restoreAudit.preservedSummary.vacationCount} Vacation {restoreAudit.preservedSummary.vacationCount === 1 ? "Period" : "Periods"}
+                        </span>
+                      )}
+                      {restoreAudit.preservedSummary.hasAddressOrGps && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-700">
+                          Address / GPS Intact
+                        </span>
+                      )}
+                      {restoreAudit.preservedSummary.hasCareNotes && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-700">
+                          Care Notes Intact
+                        </span>
+                      )}
+                      {restoreAudit.preservedSummary.promotionCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-700">
+                          {restoreAudit.preservedSummary.promotionCount} Promotion {restoreAudit.preservedSummary.promotionCount === 1 ? "Record" : "Records"}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -4240,6 +4339,7 @@ const MembersList: React.FC<MembersListProps> = ({
                       <option value={MemberStatus.ACTIVE}>Active</option>
                       <option value={MemberStatus.INCONSISTENT}>Inconsistent</option>
                       <option value={MemberStatus.NOT_ACTIVE}>Not Active</option>
+                      <option value={MemberStatus.VACATION}>Vacation</option>
                     </select>
                   </div>
 
@@ -4976,8 +5076,8 @@ const MembersList: React.FC<MembersListProps> = ({
             </h3>
             <p className="text-gray-500 text-center text-sm mb-6">
               {memberToArchive
-                ? `Are you sure you want to archive ${memberToArchive.name}? This will move them to the archived list.`
-                : `Are you sure you want to archive ${selectedIds.size} selected members?`}
+                ? `Are you sure you want to archive ${memberToArchive.name}? All profile details, photo, household links, assigned shepherd, vacation periods, care notes, and attendance history will remain intact if you restore later.`
+                : `Are you sure you want to archive ${selectedIds.size} selected members? All profile details and history will remain intact for future restore.`}
             </p>
             <div className="flex gap-3">
               <button

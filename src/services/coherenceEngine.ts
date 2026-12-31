@@ -1,6 +1,7 @@
 import {
   AppData,
   AppSettings,
+  AttendanceRecord,
   Member,
   MemberStatus,
   MemberType,
@@ -187,6 +188,19 @@ export interface ArchivedMemberAudit {
     parentPhone: string;
     gender: string;
   };
+  preservedSummary: {
+    archivedAt?: string;
+    reason?: string;
+    previousStatus: MemberStatus;
+    hasPhoto: boolean;
+    householdLabel?: string;
+    siblingNames: string[];
+    vacationCount: number;
+    hasAddressOrGps: boolean;
+    hasCareNotes: boolean;
+    promotionCount: number;
+    attendanceCount: number;
+  };
   validChurches: string[];
   validBranches: Array<{ id: string; name: string; zoneId: string; zoneName: string }>;
   validRoleOptions: MemberType[];
@@ -194,8 +208,9 @@ export interface ArchivedMemberAudit {
 }
 
 /**
- * Inspects an archived member against current active settings, churches, branches,
- * role categories, and shepherds to detect incompatibilities before restoring.
+ * Inspects an archived member (using their preserved archivedSnapshot when available)
+ * against current active settings, churches, branches, role categories, and shepherds
+ * so every preserved detail stays intact on restore.
  */
 export const auditArchivedMemberForRestore = (
   member: Member,
@@ -203,8 +218,10 @@ export const auditArchivedMemberForRestore = (
   settings: AppSettings | undefined,
   activeChurch: string,
   activeBranchId?: string,
+  allAttendance?: AttendanceRecord[],
 ): ArchivedMemberAudit => {
   const issues: string[] = [];
+  const snap = member.archivedSnapshot;
   const isStaff = isStaffOrTeacher(member);
 
   const churchConfigs = getEffectiveChurchConfigs(settings);
@@ -222,8 +239,8 @@ export const auditArchivedMemberForRestore = (
     });
   });
 
-  // 1. Validate Church
-  let suggestedChurch = member.assignedChurch || "";
+  // 1. Validate Church (prefer preserved snapshot if live field is missing)
+  let suggestedChurch = member.assignedChurch || snap?.assignedChurch || "";
   if (!suggestedChurch || !validChurches.includes(suggestedChurch)) {
     issues.push(
       suggestedChurch
@@ -238,17 +255,19 @@ export const auditArchivedMemberForRestore = (
   }
 
   // 2. Validate Branch & Zone
+  const effectiveBranchId = member.branchId || snap?.branchId || "";
+  const effectiveZoneId = member.zoneId || snap?.zoneId || "";
   let matchedBranch = validBranches.find(
     (b) =>
-      (member.branchId &&
-        (b.id === member.branchId ||
-          b.name.trim().toLowerCase() === member.branchId.trim().toLowerCase())) ||
+      (effectiveBranchId &&
+        (b.id === effectiveBranchId ||
+          b.name.trim().toLowerCase() === effectiveBranchId.trim().toLowerCase())) ||
       false,
   );
   if (!matchedBranch) {
     issues.push(
-      member.branchId
-        ? `Branch "${member.branchId}" does not match an active branch in Organization Settings.`
+      effectiveBranchId
+        ? `Branch "${effectiveBranchId}" does not match an active branch in Organization Settings.`
         : "Branch is unassigned.",
     );
     if (activeBranchId && activeBranchId !== "ALL" && !activeBranchId.startsWith("ZONE:")) {
@@ -262,8 +281,8 @@ export const auditArchivedMemberForRestore = (
       matchedBranch = validBranches[0];
     }
   }
-  const suggestedBranchId = matchedBranch?.id || member.branchId || "";
-  const suggestedZoneId = matchedBranch?.zoneId || member.zoneId || "";
+  const suggestedBranchId = matchedBranch?.id || effectiveBranchId;
+  const suggestedZoneId = matchedBranch?.zoneId || effectiveZoneId;
 
   // 3. Validate Role Category (and avoid trapping children in "Not Member")
   const activeRoleCats = getEffectiveRoleCategories(settings).filter((c) => c.enabled !== false);
@@ -271,15 +290,15 @@ export const auditArchivedMemberForRestore = (
     .filter((c) => (isStaff ? c.group === "SHEPHERD" : c.group === "MEMBER"))
     .map((c) => c.name as MemberType);
 
-  let suggestedType: MemberType = member.type;
-  if (!isStaff && (member.type === MemberType.NOT_MEMBER || (member.type as string) === "Not Member")) {
+  let suggestedType: MemberType = member.type || snap?.type || MemberType.MEMBER;
+  if (!isStaff && (suggestedType === MemberType.NOT_MEMBER || (suggestedType as string) === "Not Member")) {
     issues.push(
       `Role category is currently "Not Member", which can hide the child from standard Member/FNF lists. Choose Member, FNF, or First Timer.`,
     );
     suggestedType = MemberType.MEMBER;
-  } else if (validRoleOptions.length > 0 && !validRoleOptions.includes(member.type)) {
+  } else if (validRoleOptions.length > 0 && !validRoleOptions.includes(suggestedType)) {
     issues.push(
-      `Role category "${member.type}" is currently disabled or no longer matches active Role Categories.`,
+      `Role category "${suggestedType}" is currently disabled or no longer matches active Role Categories.`,
     );
     suggestedType = validRoleOptions[0] || (isStaff ? MemberType.TEACHER : MemberType.MEMBER);
   }
@@ -289,9 +308,9 @@ export const auditArchivedMemberForRestore = (
     validRoleOptions.unshift(MemberType.MEMBER);
   }
 
-  // 4. Validate Assigned Shepherd (for children)
+  // 4. Validate Assigned Shepherd (for children) — check both live field and snapshot
   const eligibleShepherds = getEligibleShepherdsForChurch(suggestedChurch, allMembers);
-  let suggestedTeacherId = member.assignedTeacherId || "";
+  let suggestedTeacherId = member.assignedTeacherId || snap?.assignedTeacherId || "";
   if (!isStaff && suggestedTeacherId) {
     const shepherdStillValid = eligibleShepherds.some((s) => s.id === suggestedTeacherId);
     if (!shepherdStillValid) {
@@ -300,18 +319,56 @@ export const auditArchivedMemberForRestore = (
     }
   }
 
+  const effectiveBirthDate = member.birthDate || snap?.birthDate || "";
+  const effectiveParentPhone = member.parentPhone || snap?.parentPhone || member.phone || snap?.phone || "";
+  const effectiveGender = member.gender || snap?.gender || "";
+  const effectiveStatus =
+    snap?.previousStatus &&
+    snap.previousStatus !== MemberStatus.ARCHIVED &&
+    snap.previousStatus !== MemberStatus.TRANSFERRED
+      ? snap.previousStatus
+      : MemberStatus.ACTIVE;
+
   // 5. Key profile completeness hints for children
   if (!isStaff) {
-    if (!member.birthDate) {
+    if (!effectiveBirthDate) {
       issues.push("Date of Birth is empty (needed for birthdays and age promotions).");
     }
-    if (!member.parentPhone && !member.phone) {
+    if (!effectiveParentPhone) {
       issues.push("Parent contact number is empty.");
     }
-    if (!member.gender) {
+    if (!effectiveGender) {
       issues.push("Gender is not set.");
     }
   }
+
+  // 6. Preserved details summary for visual confirmation in the Pre-Restore modal
+  const effectiveHouseholdId = member.householdId || snap?.householdId;
+  const effectiveHouseholdName = member.householdName || snap?.householdName;
+  const siblingNames =
+    effectiveHouseholdId && !effectiveHouseholdId.startsWith("SOLO")
+      ? allMembers
+          .filter((m) => m.id !== member.id && m.householdId === effectiveHouseholdId)
+          .map((m) => m.name)
+      : [];
+  const vacationPeriods =
+    member.vacationPeriods && member.vacationPeriods.length > 0
+      ? member.vacationPeriods
+      : snap?.vacationPeriods || [];
+  const vacationCount =
+    vacationPeriods.length > 0
+      ? vacationPeriods.length
+      : member.vacationStartDate || snap?.vacationStartDate
+        ? 1
+        : 0;
+  const promotionCount = (
+    member.promotionHistory && member.promotionHistory.length > 0
+      ? member.promotionHistory
+      : snap?.promotionHistory || []
+  ).length;
+  const attendanceCount = (allAttendance || []).filter((r) =>
+    (r.presentMemberIds || []).includes(member.id),
+  ).length;
 
   return {
     hasMismatches: issues.length > 0,
@@ -321,11 +378,31 @@ export const auditArchivedMemberForRestore = (
       branchId: suggestedBranchId,
       zoneId: suggestedZoneId,
       type: suggestedType,
-      status: MemberStatus.ACTIVE,
+      status: effectiveStatus,
       assignedTeacherId: suggestedTeacherId,
-      birthDate: member.birthDate || "",
-      parentPhone: member.parentPhone || member.phone || "",
-      gender: member.gender || "",
+      birthDate: effectiveBirthDate,
+      parentPhone: effectiveParentPhone,
+      gender: effectiveGender,
+    },
+    preservedSummary: {
+      archivedAt: snap?.archivedAt,
+      reason: snap?.reason,
+      previousStatus: effectiveStatus,
+      hasPhoto: Boolean(member.photoUrl || snap?.photoUrl || member.originalPhotoUrl || snap?.originalPhotoUrl),
+      householdLabel: effectiveHouseholdName || (siblingNames.length > 0 ? "Linked Household" : undefined),
+      siblingNames,
+      vacationCount,
+      hasAddressOrGps: Boolean(
+        member.address || snap?.address || member.gpsCoordinates || snap?.gpsCoordinates,
+      ),
+      hasCareNotes: Boolean(
+        member.safetyCareNote ||
+          snap?.safetyCareNote ||
+          member.pastoralCareNote ||
+          snap?.pastoralCareNote,
+      ),
+      promotionCount,
+      attendanceCount,
     },
     validChurches,
     validBranches,

@@ -1,6 +1,6 @@
 # Children's Ministry Directorate Platform
 
-[![Version](https://img.shields.io/badge/version-1.26.1-indigo.svg)](src/version.ts)
+[![Version](https://img.shields.io/badge/version-1.26.2-indigo.svg)](src/version.ts)
 [![Release](https://img.shields.io/badge/release-Python%20FastAPI%20Sidecar%20%2B%20Shards-emerald.svg)](src/version.ts)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-19-cyan.svg)](package.json)
@@ -99,7 +99,7 @@ The application uses a local-first, cloud-synchronized architecture designed for
 - **Ministerial Shepherd Role Categories and Yearless Shepherd Birthdays**: Supports `Pastor`, `Rev.`, and `Bishop` in the Shepherd Role Category (`MemberType`) across People Hub, Bulk Modify, Attendance, Dashboard, Analytics, Outreach, Shepherd Allocation, and Reports (prefixing titles while keeping login title-free), and lets shepherds record birthdays with Day (DD) and Month only without requiring a year.
 - **Incomplete Child Profile Alerts**: Detects children missing DOB, Parent Contact, or Gender, displaying a summary alert bar, a one-tap **Filter Incomplete** toggle, and clickable missing-field badges that open the profile editor.
 - **Bidirectional Multi-Link Household Picker and Focus-Triggered GPS**: Linking a child to one or more children atomically syncs the shared household ID, family name, and visible linked-sibling badges across every connected child on both ends (including merging existing family groups cleanly), while engaging the GPS field requests location permission to capture exact coordinates automatically.
-- **Same-Day Transfer Reconciliation, Pre-Restore Review, and UJ-to-Teens Graduation**: Moving a marked child to another church transfers their same-day attendance record automatically; transferring a UJ child to **Teens** records the graduation and automatically archives the profile; restoring an archived profile opens a **Review and Restore Profile** modal that checks compatibility with current churches, branches, role categories, and shepherds before returning the child visibly to People Hub.
+- **Same-Day Transfer Reconciliation, Lossless Archive Preservation, Pre-Restore Review, and UJ-to-Teens Graduation**: Moving a marked child to another church transfers their same-day attendance record automatically; archiving a child (single, bulk, or UJ-to-Teens graduation) freezes a complete `archivedSnapshot` and keeps every detail intact (prior status, church, branch, assigned shepherd, household and sibling links, photo, DOB, parent contact, address, GPS, vacation periods, care notes, promotion history, and attendance history); restoring single or bulk archived profiles opens a **Review and Restore Profile** modal displaying all preserved details and compatibility checks before returning the child cleanly to People Hub.
 
 ### Outreach Hub (`OutreachHub.tsx`)
 - **Visitation and Calls**: Generates and tracks weekly visit and phone follow-up schedules across allocated `Member` children.

@@ -7,6 +7,7 @@ import {
 } from "firebase/firestore";
 import {
   AppData,
+  ArchivedMemberSnapshot,
   Member,
   AttendanceRecord,
   Transaction,
@@ -1465,6 +1466,118 @@ const reconcileAttendanceOnChurchTransfer = (
   return { attendance: workingAttendance, changed };
 };
 
+/**
+ * Captures a complete, lossless snapshot of a member's details right before archiving
+ * so that every field (status, church, branch, shepherd, household, contact, address,
+ * GPS, photo, vacation periods, care notes, promotion history) stays 100% intact for restore.
+ */
+export const buildArchiveSnapshot = (
+  member: Member,
+  reason: string = "ARCHIVED",
+): ArchivedMemberSnapshot => {
+  const prevStatus =
+    member.status && member.status !== MemberStatus.ARCHIVED
+      ? member.status
+      : member.archivedSnapshot?.previousStatus || MemberStatus.ACTIVE;
+
+  return {
+    archivedAt: new Date().toISOString(),
+    reason,
+    previousStatus: prevStatus,
+    assignedChurch: member.assignedChurch,
+    branchId: member.branchId,
+    zoneId: member.zoneId,
+    type: member.type,
+    previousType: member.previousType,
+    assignedTeacherId: member.assignedTeacherId,
+    householdId: member.householdId,
+    householdName: member.householdName,
+    gender: member.gender,
+    birthDate: member.birthDate,
+    parentPhone: member.parentPhone,
+    phone: member.phone,
+    address: member.address,
+    gpsCoordinates: member.gpsCoordinates,
+    joinedDate: member.joinedDate,
+    lastActivationDate: member.lastActivationDate,
+    vacationStartDate: member.vacationStartDate,
+    vacationEndDate: member.vacationEndDate,
+    vacationPeriods: member.vacationPeriods
+      ? JSON.parse(JSON.stringify(member.vacationPeriods))
+      : undefined,
+    promotionHistory: member.promotionHistory
+      ? JSON.parse(JSON.stringify(member.promotionHistory))
+      : undefined,
+    photoUrl: member.photoUrl,
+    originalPhotoUrl: member.originalPhotoUrl,
+    drivePhotoFileId: member.drivePhotoFileId,
+    drivePhotoSyncedAt: member.drivePhotoSyncedAt,
+    photoConsent: member.photoConsent,
+    safetyCareNote: member.safetyCareNote,
+    pastoralCareNote: member.pastoralCareNote,
+    role: member.role,
+    isAccessActive: member.isAccessActive,
+  };
+};
+
+/**
+ * Reconstructs a member cleanly from their live fields + preserved archivedSnapshot
+ * and applies any explicit user edits from the Pre-Restore modal without dropping details.
+ */
+export const mergeRestoredMemberFromSnapshot = (
+  member: Member,
+  overrides: Partial<Member>,
+): Member => {
+  const snap = member.archivedSnapshot;
+  const restored: Member = {
+    ...member,
+    // Restore preserved fields from snapshot if missing on the archived record
+    assignedChurch: member.assignedChurch || snap?.assignedChurch,
+    branchId: member.branchId || snap?.branchId,
+    zoneId: member.zoneId || snap?.zoneId,
+    type: member.type || snap?.type || MemberType.MEMBER,
+    previousType: member.previousType ?? snap?.previousType,
+    assignedTeacherId: member.assignedTeacherId || snap?.assignedTeacherId,
+    householdId: member.householdId || snap?.householdId,
+    householdName: member.householdName || snap?.householdName,
+    gender: member.gender || snap?.gender,
+    birthDate: member.birthDate || snap?.birthDate,
+    parentPhone: member.parentPhone || snap?.parentPhone,
+    phone: member.phone || snap?.phone,
+    address: member.address || snap?.address,
+    gpsCoordinates: member.gpsCoordinates || snap?.gpsCoordinates,
+    joinedDate: member.joinedDate || snap?.joinedDate,
+    lastActivationDate: member.lastActivationDate || snap?.lastActivationDate,
+    vacationStartDate: member.vacationStartDate || snap?.vacationStartDate,
+    vacationEndDate: member.vacationEndDate || snap?.vacationEndDate,
+    vacationPeriods:
+      member.vacationPeriods && member.vacationPeriods.length > 0
+        ? member.vacationPeriods
+        : snap?.vacationPeriods
+          ? JSON.parse(JSON.stringify(snap.vacationPeriods))
+          : undefined,
+    promotionHistory:
+      member.promotionHistory && member.promotionHistory.length > 0
+        ? member.promotionHistory
+        : snap?.promotionHistory
+          ? JSON.parse(JSON.stringify(snap.promotionHistory))
+          : undefined,
+    photoUrl: member.photoUrl || snap?.photoUrl,
+    originalPhotoUrl: member.originalPhotoUrl || snap?.originalPhotoUrl,
+    drivePhotoFileId: member.drivePhotoFileId || snap?.drivePhotoFileId,
+    drivePhotoSyncedAt: member.drivePhotoSyncedAt || snap?.drivePhotoSyncedAt,
+    photoConsent: member.photoConsent ?? snap?.photoConsent,
+    safetyCareNote: member.safetyCareNote || snap?.safetyCareNote,
+    pastoralCareNote: member.pastoralCareNote || snap?.pastoralCareNote,
+    role: member.role ?? snap?.role,
+    isAccessActive: member.isAccessActive ?? snap?.isAccessActive,
+    status: snap?.previousStatus || MemberStatus.ACTIVE,
+    ...overrides,
+  };
+  delete restored.archivedSnapshot;
+  return restored;
+};
+
 // Optimistic Member Operations
 export const saveMembers = async (members: Member[]) => {
   const current = memoryCache || (await loadData());
@@ -1473,8 +1586,30 @@ export const saveMembers = async (members: Member[]) => {
   let attendanceChanged = false;
 
   members.forEach((m) => {
-    const updated = { ...m };
-    if (!updated.assignedTeacherId || updated.assignedTeacherId === "UNASSIGNED") {
+    const idx = newMembers.findIndex((x) => x.id === m.id);
+    const prev = idx >= 0 ? newMembers[idx] : undefined;
+    const isBeingArchived =
+      m.status === MemberStatus.ARCHIVED && prev && prev.status !== MemberStatus.ARCHIVED;
+    const isBeingRestored =
+      m.status !== MemberStatus.ARCHIVED && prev && prev.status === MemberStatus.ARCHIVED;
+
+    const updated: Member = { ...m };
+    if (isBeingArchived && prev) {
+      updated.archivedSnapshot =
+        updated.archivedSnapshot || buildArchiveSnapshot(prev, "ARCHIVED");
+      // Keep assignedTeacherId intact on archived record so restore remembers it
+      if (!updated.assignedTeacherId && prev.assignedTeacherId) {
+        updated.assignedTeacherId = prev.assignedTeacherId;
+      }
+    } else if (isBeingRestored) {
+      delete updated.archivedSnapshot;
+    }
+
+    if (
+      !isBeingArchived &&
+      updated.status !== MemberStatus.ARCHIVED &&
+      (!updated.assignedTeacherId || updated.assignedTeacherId === "UNASSIGNED")
+    ) {
       delete updated.assignedTeacherId;
       if (typeof window !== "undefined") {
         try {
@@ -1482,9 +1617,8 @@ export const saveMembers = async (members: Member[]) => {
         } catch {}
       }
     }
-    const idx = newMembers.findIndex((x) => x.id === m.id);
-    if (idx >= 0) {
-      const prev = newMembers[idx];
+
+    if (idx >= 0 && prev) {
       if (updated.assignedChurch && prev.assignedChurch && updated.assignedChurch !== prev.assignedChurch) {
         const rec = reconcileAttendanceOnChurchTransfer(
           m.id,
@@ -1590,18 +1724,53 @@ export const addMembers = async (newMembersList: Member[]) => {
 export const updateMember = async (id: string, updates: Partial<Member>) => {
   const current = memoryCache || (await loadData());
   const targetMember = current.members.find((m) => m.id === id);
+  const isArchivingTarget =
+    updates.status === MemberStatus.ARCHIVED &&
+    targetMember &&
+    targetMember.status !== MemberStatus.ARCHIVED;
+  const isRestoringTarget =
+    targetMember?.status === MemberStatus.ARCHIVED &&
+    updates.status !== undefined &&
+    updates.status !== MemberStatus.ARCHIVED;
   const explicitUnassign =
-    updates.assignedTeacherId === "UNASSIGNED" ||
-    ("assignedTeacherId" in updates && !updates.assignedTeacherId);
+    !isArchivingTarget &&
+    (updates.assignedTeacherId === "UNASSIGNED" ||
+      ("assignedTeacherId" in updates && !updates.assignedTeacherId));
   let members = current.members.map((m) => {
     if (m.id === id) {
-      const up = { ...m, ...updates };
+      let up: Member = { ...m, ...updates };
+      if (isArchivingTarget) {
+        // Freeze full pre-archive snapshot AND keep all live profile details intact
+        const reason = updates.archivedSnapshot?.reason || "ARCHIVED";
+        const snapshot = m.archivedSnapshot || buildArchiveSnapshot(m, reason);
+        up = {
+          ...m,
+          ...updates,
+          status: MemberStatus.ARCHIVED,
+          // Never wipe assignedTeacherId, householdId, householdName, photoUrl, or care details on archive
+          assignedTeacherId: updates.assignedTeacherId || m.assignedTeacherId,
+          householdId: updates.householdId ?? m.householdId,
+          householdName: updates.householdName ?? m.householdName,
+          archivedSnapshot: snapshot,
+        };
+      } else if (isRestoringTarget) {
+        up = mergeRestoredMemberFromSnapshot(m, updates);
+        if (up.assignedTeacherId && typeof window !== "undefined") {
+          try {
+            localStorage.setItem(`cm_hooked_teacher_${id}`, up.assignedTeacherId);
+          } catch {}
+        }
+      }
       const isVisitor = (up.type as string) === "Visitor" || (up.type as any) === MemberType.VISITOR;
       if (isFnfCombined(current.settings) && isVisitor) {
         if (!up.previousType) up.previousType = MemberType.VISITOR;
         up.type = MemberType.FNF;
       }
-      if (!up.assignedTeacherId || up.assignedTeacherId === "UNASSIGNED") {
+      if (
+        !isArchivingTarget &&
+        up.status !== MemberStatus.ARCHIVED &&
+        (!up.assignedTeacherId || up.assignedTeacherId === "UNASSIGNED")
+      ) {
         delete up.assignedTeacherId;
         if (typeof window !== "undefined") {
           try {
@@ -1622,10 +1791,15 @@ export const updateMember = async (id: string, updates: Partial<Member>) => {
     : false;
 
   // Coherence rule: if an active shepherd is archived or changed out of shepherd role,
-  // unhook their children so they rebalance automatically to active shepherds.
+  // unhook their ACTIVE children so they rebalance automatically to active shepherds
+  // (keep archived children's records & archivedSnapshot completely untouched).
   if (wasShepherd && !stillActiveShepherd) {
     members = members.map((m) => {
-      if (m.assignedTeacherId === id) {
+      if (
+        m.assignedTeacherId === id &&
+        m.status !== MemberStatus.ARCHIVED &&
+        m.status !== MemberStatus.TRANSFERRED
+      ) {
         const clone = { ...m };
         delete clone.assignedTeacherId;
         if (typeof window !== "undefined") {
@@ -1738,12 +1912,15 @@ export const syncHouseholdLinks = async (
     });
 
     // Determine who was explicitly removed from primary's previous household
+    // IMPORTANT: Never strip householdId from ARCHIVED or TRANSFERRED siblings so their family link stays intact for restore
     const explicitlyRemovedIds = new Set<string>();
     if (prevHouseholdId) {
       allMembers.forEach((m) => {
         if (
           m.id !== primaryMemberId &&
           m.householdId === prevHouseholdId &&
+          m.status !== MemberStatus.ARCHIVED &&
+          m.status !== MemberStatus.TRANSFERRED &&
           !cleanDesired.includes(m.id)
         ) {
           explicitlyRemovedIds.add(m.id);
@@ -1795,12 +1972,25 @@ export const syncHouseholdLinks = async (
     });
   } else {
     // Primary has no linked children selected: remove primary from old household
-    const remainingOldSiblings = prevHouseholdId
+    // Preserve householdId on ARCHIVED/TRANSFERRED siblings so their link stays intact on restore
+    const remainingActiveOldSiblings = prevHouseholdId
       ? allMembers.filter(
-          (m) => m.id !== primaryMemberId && m.householdId === prevHouseholdId,
+          (m) =>
+            m.id !== primaryMemberId &&
+            m.householdId === prevHouseholdId &&
+            m.status !== MemberStatus.ARCHIVED &&
+            m.status !== MemberStatus.TRANSFERRED,
         )
       : [];
-    const dissolveOldHousehold = remainingOldSiblings.length <= 1;
+    const hasArchivedOldSiblings = prevHouseholdId
+      ? allMembers.some(
+          (m) =>
+            m.id !== primaryMemberId &&
+            m.householdId === prevHouseholdId &&
+            (m.status === MemberStatus.ARCHIVED || m.status === MemberStatus.TRANSFERRED),
+        )
+      : false;
+    const dissolveOldHousehold = remainingActiveOldSiblings.length <= 1 && !hasArchivedOldSiblings;
 
     nextMembers = allMembers.map((m) => {
       if (m.id === primaryMemberId) {
@@ -1810,7 +2000,13 @@ export const syncHouseholdLinks = async (
         else delete clone.householdName;
         return clone;
       }
-      if (dissolveOldHousehold && prevHouseholdId && m.householdId === prevHouseholdId) {
+      if (
+        dissolveOldHousehold &&
+        prevHouseholdId &&
+        m.householdId === prevHouseholdId &&
+        m.status !== MemberStatus.ARCHIVED &&
+        m.status !== MemberStatus.TRANSFERRED
+      ) {
         const clone = { ...m };
         delete clone.householdId;
         return clone;
@@ -1849,9 +2045,22 @@ export const bulkArchiveMembers = async (ids: string[]) => {
   const idSet = new Set(ids);
   let members = current.members.map((m) => {
     if (idSet.has(m.id)) {
-      return { ...m, status: MemberStatus.ARCHIVED };
+      const snapshot =
+        m.status === MemberStatus.ARCHIVED && m.archivedSnapshot
+          ? m.archivedSnapshot
+          : buildArchiveSnapshot(m, "BULK_ARCHIVE");
+      return {
+        ...m,
+        status: MemberStatus.ARCHIVED,
+        archivedSnapshot: snapshot,
+      };
     }
-    if (m.assignedTeacherId && idSet.has(m.assignedTeacherId)) {
+    if (
+      m.assignedTeacherId &&
+      idSet.has(m.assignedTeacherId) &&
+      m.status !== MemberStatus.ARCHIVED &&
+      m.status !== MemberStatus.TRANSFERRED
+    ) {
       const clone = { ...m };
       delete clone.assignedTeacherId;
       return clone;
@@ -1862,6 +2071,34 @@ export const bulkArchiveMembers = async (ids: string[]) => {
   const nextData: AppData = { ...current, members };
   await commitLocalAndSync(nextData, { members }, { immediate: true });
   emitCoherence("MEMBERS", "bulk_archived", memoryCache || nextData);
+  return { success: true, message: "" };
+};
+
+export const bulkRestoreMembers = async (ids: string[]) => {
+  const current = memoryCache || (await loadData());
+  const idSet = new Set(ids);
+  let members = current.members.map((m) => {
+    if (!idSet.has(m.id)) return m;
+    const snap = m.archivedSnapshot;
+    const restoredStatus =
+      snap?.previousStatus && snap.previousStatus !== MemberStatus.ARCHIVED
+        ? snap.previousStatus
+        : MemberStatus.ACTIVE;
+    const restored = mergeRestoredMemberFromSnapshot(m, {
+      status: restoredStatus,
+    });
+    if (restored.assignedTeacherId && typeof window !== "undefined") {
+      try {
+        localStorage.setItem(`cm_hooked_teacher_${m.id}`, restored.assignedTeacherId);
+      } catch {}
+    }
+    return restored;
+  });
+  members = ensureContinuousMemberAllocations(members).members;
+  const sanitizedMembers: Member[] = JSON.parse(JSON.stringify(members));
+  const nextData: AppData = { ...current, members: sanitizedMembers };
+  await commitLocalAndSync(nextData, { members: sanitizedMembers }, { immediate: true });
+  emitCoherence("MEMBERS", "bulk_restored", memoryCache || nextData);
   return { success: true, message: "" };
 };
 

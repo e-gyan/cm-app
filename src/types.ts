@@ -97,6 +97,41 @@ export interface VacationPeriod {
   createdAt?: string;
 }
 
+export interface ArchivedMemberSnapshot {
+  archivedAt: string;
+  reason?: "ARCHIVED" | "TEENS_TRANSFER" | "BULK_ARCHIVE" | string;
+  previousStatus: MemberStatus;
+  assignedChurch?: string;
+  branchId?: string;
+  zoneId?: string;
+  type: MemberType;
+  previousType?: MemberType;
+  assignedTeacherId?: string;
+  householdId?: string;
+  householdName?: string;
+  gender?: string;
+  birthDate?: string;
+  parentPhone?: string;
+  phone?: string;
+  address?: string;
+  gpsCoordinates?: string;
+  joinedDate?: string;
+  lastActivationDate?: string;
+  vacationStartDate?: string;
+  vacationEndDate?: string;
+  vacationPeriods?: VacationPeriod[];
+  promotionHistory?: PromotionRecord[];
+  photoUrl?: string;
+  originalPhotoUrl?: string;
+  drivePhotoFileId?: string;
+  drivePhotoSyncedAt?: string;
+  photoConsent?: boolean;
+  safetyCareNote?: string;
+  pastoralCareNote?: string;
+  role?: string;
+  isAccessActive?: boolean;
+}
+
 export interface Member {
   addedAt?: number;
   id: string;
@@ -133,6 +168,7 @@ export interface Member {
   photoConsent?: boolean;
   safetyCareNote?: string;
   pastoralCareNote?: string;
+  archivedSnapshot?: ArchivedMemberSnapshot;
 }
 
 export interface Notification {

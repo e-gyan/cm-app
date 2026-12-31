@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.26.1";
-export const APP_RELEASE_NAME = "Serialized Guaranteed Cloud Persistence and Instant 0ms Sync";
+export const APP_VERSION = "1.26.2";
+export const APP_RELEASE_NAME = "Lossless Archive Preservation and Full-Detail Restore";
 export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.26.2",
+    date: "2026-12-31",
+    title: "Lossless Archive Preservation and Full-Detail Restore",
+    badge: "Current Release",
+    changes: [
+      "Added automatic pre-archive snapshot preservation (archivedSnapshot) across single archive, bulk archive, Teens graduation transfer, and status-based archiving so every child detail (prior status, church, branch, zone, role category, assigned shepherd, household and sibling links, date of birth, gender, parent contact, address, GPS, photo, vacation periods, care notes, promotion history, and attendance history) stays 100% intact.",
+      "Protected archived children's household links from being stripped when active siblings' family links are edited, and prevented shepherd archiving from erasing archived children's historical shepherd references.",
+      "Enhanced the Pre-Restore Review Modal with a Preserved Details Ready to Restore summary (showing prior status, attendance history count, photo, household siblings, vacation periods, address/GPS, care notes, and promotion records), added Vacation to restored status options, and added Bulk Restore in the Archived tab.",
+    ],
+  },
+  {
     version: "1.26.1",
     date: "2026-12-31",
     title: "Serialized Guaranteed Cloud Persistence and Instant 0ms Sync",
-    badge: "Current Release",
     changes: [
       "Unified every database write through a single strictly serialized, lock-protected commit pipeline (commitLocalAndSync and flushPendingWrites) that updates the UI at 0ms, protects in-flight and queued edits against incoming Firestore snapshots (even under localStorage quota limits), and auto-retries failed writes every 4 seconds without dropping newer changes.",
       "Hardened Partitioned Shard writes (firestoreShards.ts) with strictly monotonic manifest timestamps, post-commit version watermarks, stale bucket cleanup, safe legacy appData/main mirroring under 850 KB, and discriminated load errors so transient network glitches never fall back to stale data.",
