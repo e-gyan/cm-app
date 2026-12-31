@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.25.4";
-export const APP_RELEASE_NAME = "Certificate Category Description Element and Clean Category-Only Printing";
+export const APP_VERSION = "1.26.0";
+export const APP_RELEASE_NAME = "Global Cohesive Award Categories, Smart Theme Apportionment, and Drag-and-Drop";
 export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.26.0",
+    date: "2026-12-31",
+    title: "Global Cohesive Award Categories, Smart Theme Apportionment, and Drag-and-Drop",
+    badge: "Current Release",
+    changes: [
+      "Added a globally synchronized award category catalog (settings.awardCategoryCatalog) so Admins, Zonal Heads, and Branch Coordinators can add, edit, move, enable, or delete award categories and descriptions once and see changes reflect immediately across all churches, branches, years, certificates, and Settings -> Certificate Studio.",
+      "Added Sanctuary Steward Award under Worship, Talent, and Service for children assisting with post-service cleaning and set-down.",
+      "Added smart description-based theme apportionment (suggestAwardThemeGroup) plus an explicit theme picker when adding a new category, along with desktop drag-and-drop and mobile-friendly theme selectors to move any category between themes effortlessly.",
+    ],
+  },
+  {
     version: "1.25.4",
     date: "2026-12-31",
     title: "Certificate Category Description Element and Clean Category-Only Printing",
-    badge: "Current Release",
     changes: [
       "Added a toggleable, reorderable Category Description element right below the Award Category inside Settings -> Certificate Studio and Year-End Awards -> Dynamic Designer (with optional custom description override and live preview).",
       "Cleaned up printed award certificates so they display only the award category and its category description right beneath it (removing internal attendance stats and extra tier tags from certificates).",

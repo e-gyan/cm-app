@@ -189,7 +189,111 @@ export const DEFAULT_AWARD_CATEGORIES: AwardCategoryConfig[] = [
     enabled: true,
     allowMultiple: true,
   },
+  {
+    id: "sanctuary_steward",
+    name: "Sanctuary Steward Award",
+    description: "Faithfully cares for God's house by helping clean, arrange, and set down our worship space after service.",
+    group: "SERVICE",
+    kind: "SHEPHERD_NOMINATED",
+    metricKey: "CUSTOM",
+    enabled: true,
+    allowMultiple: true,
+  },
 ];
+
+/**
+ * Intelligently classifies a new award category into the best-matching theme
+ * based on its title and description.
+ */
+export const suggestAwardThemeGroup = (
+  name: string,
+  description: string,
+): AwardCategoryConfig["group"] => {
+  const text = `${name || ""} ${description || ""}`.toLowerCase();
+  if (!text.trim()) return "CUSTOM";
+
+  const rules: Array<{ group: AwardCategoryConfig["group"]; keywords: string[] }> = [
+    {
+      group: "SERVICE",
+      keywords: [
+        "clean", "cleaning", "set down", "setdown", "setup", "set up", "tidy",
+        "pack", "chair", "sanctuary", "steward", "housekeeping", "usher", "choir",
+        "worship", "praise", "sing", "music", "instrument", "drum", "media", "drama",
+        "choreography", "recital", "talent", "art", "creative", "team", "sport",
+        "serve", "service", "helping hands", "arrange",
+      ],
+    },
+    {
+      group: "SPIRITUAL",
+      keywords: [
+        "bible", "scripture", "verse", "memory", "prayer", "pray", "intercede",
+        "devotion", "disciple", "spiritual", "faith", "word of god", "quiz",
+        "fasting", "evangelism", "soul", "gospel", "testimony",
+      ],
+    },
+    {
+      group: "CHARACTER",
+      keywords: [
+        "character", "kind", "kindness", "honest", "respect", "humble", "humility",
+        "leader", "leadership", "peacemaker", "encourage", "encourager", "love",
+        "friendly", "welcome", "invite", "ambassador", "discipline", "obedient",
+        "polite", "caring", "gentle", "self-control", "behavior", "attitude",
+      ],
+    },
+    {
+      group: "FAITHFULNESS",
+      keywords: [
+        "attendance", "sunday", "punctual", "early", "consistent", "faithful",
+        "household", "sibling", "family", "improved", "breakthrough", "newcomer",
+        "first timer", "fnf", "graduat", "transition", "streak", "present",
+      ],
+    },
+  ];
+
+  let bestGroup: AwardCategoryConfig["group"] = "CUSTOM";
+  let bestScore = 0;
+
+  rules.forEach((rule) => {
+    let score = 0;
+    rule.keywords.forEach((kw) => {
+      if (text.includes(kw)) {
+        score += kw.includes(" ") ? 2 : 1;
+      }
+    });
+    if (score > bestScore) {
+      bestScore = score;
+      bestGroup = rule.group;
+    }
+  });
+
+  return bestGroup;
+};
+
+/**
+ * Returns the globally shared award category catalog from settings.
+ * Falls back cleanly to defaults merged with any categories previously customized in yearly plans.
+ */
+export const getEffectiveAwardCategories = (
+  settings: AppSettings | undefined,
+): AwardCategoryConfig[] => {
+  if (settings?.awardCategoryCatalog && settings.awardCategoryCatalog.length > 0) {
+    return settings.awardCategoryCatalog.map((c) => ({ ...c }));
+  }
+
+  const map = new Map<string, AwardCategoryConfig>();
+  DEFAULT_AWARD_CATEGORIES.forEach((c) => map.set(c.id, { ...c }));
+
+  // Preserve any custom or previously edited categories from existing yearly plans
+  Object.values(settings?.yearEndAwards || {}).forEach((plan) => {
+    (plan.categories || []).forEach((c) => {
+      if (c && c.id) {
+        map.set(c.id, { ...c });
+      }
+    });
+  });
+
+  return Array.from(map.values());
+};
 
 export const buildAwardsPlanKey = (
   year: number,
@@ -205,13 +309,12 @@ export const getOrCreateAwardsPlan = (
 ): YearlyChurchAwardsPlan => {
   const key = buildAwardsPlanKey(year, church, branchId);
   const existing = settings?.yearEndAwards?.[key];
+  const globalCatalog = getEffectiveAwardCategories(settings);
+
   if (existing) {
     return {
       ...existing,
-      categories:
-        existing.categories && existing.categories.length > 0
-          ? existing.categories
-          : DEFAULT_AWARD_CATEGORIES.map((c) => ({ ...c })),
+      categories: globalCatalog,
       assignments: existing.assignments || [],
       minSundaysThreshold:
         typeof existing.minSundaysThreshold === "number" ? existing.minSundaysThreshold : 8,
@@ -223,7 +326,7 @@ export const getOrCreateAwardsPlan = (
     church,
     branchId,
     minSundaysThreshold: 8,
-    categories: DEFAULT_AWARD_CATEGORIES.map((c) => ({ ...c })),
+    categories: globalCatalog,
     assignments: [],
     updatedAt: new Date().toISOString(),
   };

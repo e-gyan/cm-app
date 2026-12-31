@@ -449,6 +449,7 @@ export interface AppSettings {
   notificationConfig?: NotificationAlertConfig;
   drivePhotoArchive?: DrivePhotoArchiveConfig;
   shareLinks?: ShareableComponentLink[];
+  awardCategoryCatalog?: AwardCategoryConfig[];
   yearEndAwards?: Record<string, YearlyChurchAwardsPlan>;
   festiveTheme?: FestiveSeasonConfig;
   customAppLogoUrl?: string;

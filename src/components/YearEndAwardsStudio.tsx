@@ -14,6 +14,7 @@ import {
   DEFAULT_AWARD_CATEGORIES,
   buildAwardsPlanKey,
   getOrCreateAwardsPlan,
+  suggestAwardThemeGroup,
   computeAllChildAwardMetrics,
   computeAwardCandidatesForCategory,
   formatAwardTierLabel,
@@ -55,6 +56,7 @@ import {
   Save,
   Upload,
   Image as ImageIcon,
+  GripVertical,
 } from "lucide-react";
 
 interface YearEndAwardsStudioProps {
@@ -115,18 +117,42 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
   const [minSundaysInput, setMinSundaysInput] = useState<string>("8");
   const minSundaysSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Inline editing for ANY existing category (name and description/sub)
+  // Inline editing for ANY existing category (name, description, and theme group)
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState<string>("");
   const [editingCatDesc, setEditingCatDesc] = useState<string>("");
+  const [editingCatGroup, setEditingCatGroup] = useState<AwardCategoryConfig["group"]>("CUSTOM");
 
   // Certificate logo file picker ref
   const certLogoInputRef = useRef<HTMLInputElement | null>(null);
   const [showCertDesigner, setShowCertDesigner] = useState<boolean>(false);
 
-  // New custom category inputs
+  // New custom category inputs (with Auto-theme apportionment or explicit theme choice)
   const [customCatName, setCustomCatName] = useState<string>("");
   const [customCatDesc, setCustomCatDesc] = useState<string>("");
+  const [customCatGroupSelection, setCustomCatGroupSelection] = useState<
+    "AUTO" | AwardCategoryConfig["group"]
+  >("AUTO");
+
+  // Drag-and-drop state for moving categories across themes
+  const [draggingCatId, setDraggingCatId] = useState<string | null>(null);
+  const [dragOverGroup, setDragOverGroup] = useState<AwardCategoryConfig["group"] | null>(null);
+
+  const canManageCategories = useMemo(() => {
+    const role = currentUser?.role || "";
+    const normName = (currentUser?.name || "").trim().toLowerCase();
+    return (
+      ["SUPER_ADMIN", "ADMIN", "DIRECTORATE_HEAD", "ZONAL_HEAD", "BRANCH_COORDINATOR"].includes(role) ||
+      normName === "emmanuel gyan" ||
+      normName === "admin" ||
+      normName === "main admin"
+    );
+  }, [currentUser]);
+
+  const autoSuggestedGroup = useMemo<AwardCategoryConfig["group"]>(
+    () => suggestAwardThemeGroup(customCatName, customCatDesc),
+    [customCatName, customCatDesc],
+  );
 
   useEffect(() => {
     if (isSingleChurchUser) {
@@ -278,6 +304,74 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
     } finally {
       setIsSaving(false);
     }
+  };
+
+  /**
+   * Persists category catalog changes (add, edit, move theme, toggle, delete) globally
+   * to `settings.awardCategoryCatalog` and cascades across ALL church/branch/year plans
+   * so every user, church, certificate, and Certificate Studio stays 100% cohesive.
+   */
+  const persistGlobalCategories = async (
+    nextCategories: AwardCategoryConfig[],
+    notice?: string,
+    removedCategoryId?: string,
+  ) => {
+    const nowIso = new Date().toISOString();
+    const updatedLocalPlan: YearlyChurchAwardsPlan = {
+      ...localPlan,
+      key: buildAwardsPlanKey(localPlan.year, localPlan.church, localPlan.branchId),
+      categories: nextCategories,
+      assignments: removedCategoryId
+        ? localPlan.assignments.filter((a) => a.categoryId !== removedCategoryId)
+        : localPlan.assignments,
+      updatedAt: nowIso,
+    };
+    setLocalPlan(updatedLocalPlan);
+    setIsSaving(true);
+    try {
+      const existingPlans = data.settings?.yearEndAwards || {};
+      const cascadedPlans: Record<string, YearlyChurchAwardsPlan> = {};
+      Object.entries(existingPlans).forEach(([k, p]) => {
+        cascadedPlans[k] = {
+          ...p,
+          categories: nextCategories.map((c) => ({ ...c })),
+          assignments: removedCategoryId
+            ? (p.assignments || []).filter((a) => a.categoryId !== removedCategoryId)
+            : p.assignments || [],
+          updatedAt: nowIso,
+        };
+      });
+      cascadedPlans[updatedLocalPlan.key] = updatedLocalPlan;
+
+      await updateSettings({
+        ...data.settings,
+        awardCategoryCatalog: nextCategories.map((c) => ({ ...c })),
+        yearEndAwards: cascadedPlans,
+      });
+      onUpdate();
+      if (notice) {
+        setStatusNotice(notice);
+        setTimeout(() => setStatusNotice(null), 2800);
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleMoveCategoryToTheme = (
+    catId: string,
+    targetGroup: AwardCategoryConfig["group"],
+  ) => {
+    if (!canManageCategories) return;
+    const targetCat = localPlan.categories.find((c) => c.id === catId);
+    if (!targetCat || targetCat.group === targetGroup) return;
+    const nextCats = localPlan.categories.map((c) =>
+      c.id === catId ? { ...c, group: targetGroup } : c,
+    );
+    persistGlobalCategories(
+      nextCats,
+      `Moved "${targetCat.name}" to ${GROUP_LABELS[targetGroup]} (synced across all churches)`,
+    );
   };
 
   // Compute deterministic yearly metrics for all children in scope
@@ -475,13 +569,18 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
   };
 
   const handleAddCustomCategory = () => {
+    if (!canManageCategories) return;
     const cleanName = customCatName.trim();
     if (!cleanName) return;
+    const resolvedGroup: AwardCategoryConfig["group"] =
+      customCatGroupSelection === "AUTO"
+        ? suggestAwardThemeGroup(cleanName, customCatDesc)
+        : customCatGroupSelection;
     const newCat: AwardCategoryConfig = {
       id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       name: cleanName,
       description: customCatDesc.trim() || "Custom recognition category.",
-      group: "CUSTOM",
+      group: resolvedGroup,
       kind: "SHEPHERD_NOMINATED",
       metricKey: "CUSTOM",
       enabled: true,
@@ -491,7 +590,11 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
     const nextCats = [...localPlan.categories, newCat];
     setCustomCatName("");
     setCustomCatDesc("");
-    persistPlan({ ...localPlan, categories: nextCats }, `Added "${cleanName}"`);
+    setCustomCatGroupSelection("AUTO");
+    persistGlobalCategories(
+      nextCats,
+      `Added "${cleanName}" under ${GROUP_LABELS[resolvedGroup]} across all churches`,
+    );
   };
 
   const ceremonyScript = useMemo(
@@ -739,61 +842,143 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
       {/* STEP 1: SETUP CATEGORIES */}
       {step === "SETUP" && (
         <div className="space-y-4">
-          {/* Add Custom Category */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-3">
-            <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-              <Plus size={16} className="text-indigo-600" />
-              Add Custom Award Category
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <input
-                type="text"
-                value={customCatName}
-                onChange={(e) => setCustomCatName(e.target.value)}
-                placeholder="Category name (e.g. Christmas Recital Award)"
-                className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="text"
-                value={customCatDesc}
-                onChange={(e) => setCustomCatDesc(e.target.value)}
-                placeholder="Short description or criteria"
-                className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <button
-                type="button"
-                onClick={handleAddCustomCategory}
-                disabled={!customCatName.trim()}
-                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
-              >
-                <Plus size={14} />
-                <span>Add Category</span>
-              </button>
+          {/* Add Custom Category (Admins, Zonal Heads, and Branch Coordinators) */}
+          {canManageCategories ? (
+            <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                  <Plus size={16} className="text-indigo-600" />
+                  Add Award Category (Synced Across All Churches and Branches)
+                </h3>
+                <span className="text-[11px] font-semibold text-slate-400">
+                  Drag cards or use the theme selector to move categories across themes
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <input
+                  type="text"
+                  value={customCatName}
+                  onChange={(e) => setCustomCatName(e.target.value)}
+                  placeholder="Category name (e.g. Sanctuary Steward Award)"
+                  className="md:col-span-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <input
+                  type="text"
+                  value={customCatDesc}
+                  onChange={(e) => setCustomCatDesc(e.target.value)}
+                  placeholder="Category description shown on certificates..."
+                  className="md:col-span-4 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <select
+                  value={customCatGroupSelection}
+                  onChange={(e) =>
+                    setCustomCatGroupSelection(
+                      e.target.value as "AUTO" | AwardCategoryConfig["group"],
+                    )
+                  }
+                  className="md:col-span-3 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="AUTO">Auto-Assign Theme from Description</option>
+                  <option value="FAITHFULNESS">Faithfulness and Consistency</option>
+                  <option value="SPIRITUAL">Spiritual Growth and Discipleship</option>
+                  <option value="CHARACTER">Character and Christian Leadership</option>
+                  <option value="SERVICE">Worship, Talent, and Service</option>
+                  <option value="CUSTOM">Custom Church Categories</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddCustomCategory}
+                  disabled={!customCatName.trim()}
+                  className="md:col-span-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Plus size={14} />
+                  <span>Add Category</span>
+                </button>
+              </div>
+              {customCatGroupSelection === "AUTO" && (customCatName.trim() || customCatDesc.trim()) && (
+                <div className="text-[11px] font-semibold text-indigo-700 bg-indigo-50/70 border border-indigo-200/70 rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5">
+                  <span>Suggested Theme:</span>
+                  <strong className="font-extrabold">{GROUP_LABELS[autoSuggestedGroup]}</strong>
+                </div>
+              )}
             </div>
-          </div>
+          ) : (
+            <div className="bg-slate-50 rounded-2xl border border-slate-200/80 p-3.5 text-xs font-semibold text-slate-600">
+              Global award categories and themes are managed by Admins, Zonal Heads, and Branch Coordinators.
+            </div>
+          )}
 
-          {/* Toggle Built-In and Custom Categories by Group */}
+          {/* Toggle, Edit, and Drag-and-Drop Categories Across Themes */}
           {(["FAITHFULNESS", "SPIRITUAL", "CHARACTER", "SERVICE", "CUSTOM"] as const).map((groupKey) => {
             const cats = localPlan.categories.filter((c) => c.group === groupKey);
-            if (cats.length === 0) return null;
+            const isDropTarget = dragOverGroup === groupKey && draggingCatId !== null;
+            if (cats.length === 0 && !draggingCatId) return null;
             return (
               <div
                 key={groupKey}
-                className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-4 sm:p-5 space-y-3"
+                onDragOver={(e) => {
+                  if (!canManageCategories || !draggingCatId) return;
+                  e.preventDefault();
+                  if (dragOverGroup !== groupKey) setDragOverGroup(groupKey);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+                  if (dragOverGroup === groupKey) setDragOverGroup(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const droppedId = e.dataTransfer.getData("text/plain") || draggingCatId;
+                  setDragOverGroup(null);
+                  setDraggingCatId(null);
+                  if (droppedId) {
+                    handleMoveCategoryToTheme(droppedId, groupKey);
+                  }
+                }}
+                className={`bg-white rounded-3xl border shadow-sm p-4 sm:p-5 space-y-3 transition-all ${
+                  isDropTarget
+                    ? "border-indigo-500 ring-2 ring-indigo-300 bg-indigo-50/30"
+                    : "border-slate-200/80"
+                }`}
               >
-                <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500">
-                  {GROUP_LABELS[groupKey]}
-                </h4>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-500">
+                    {GROUP_LABELS[groupKey]} ({cats.length})
+                  </h4>
+                  {isDropTarget && (
+                    <span className="text-[11px] font-extrabold text-indigo-700 bg-indigo-100 px-2.5 py-0.5 rounded-full">
+                      Drop here to move to this theme
+                    </span>
+                  )}
+                </div>
+                {cats.length === 0 ? (
+                  <div className="p-4 rounded-2xl border border-dashed border-indigo-300 text-center text-xs font-semibold text-indigo-600">
+                    Drop category card here to place under {GROUP_LABELS[groupKey]}
+                  </div>
+                ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {cats.map((cat) => {
                     const isEditing = editingCatId === cat.id;
+                    const isDragging = draggingCatId === cat.id;
                     return (
                     <div
                       key={cat.id}
-                      className={`p-3.5 rounded-2xl border flex items-start justify-between gap-3 transition-all ${
-                        cat.enabled
-                          ? "bg-white border-indigo-200/80"
-                          : "bg-slate-50/70 border-slate-200/70 opacity-65"
+                      draggable={canManageCategories && !isEditing}
+                      onDragStart={(e) => {
+                        if (!canManageCategories || isEditing) return;
+                        setDraggingCatId(cat.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", cat.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingCatId(null);
+                        setDragOverGroup(null);
+                      }}
+                      className={`p-3.5 rounded-2xl border flex items-start justify-between gap-2.5 transition-all ${
+                        isDragging
+                          ? "opacity-50 scale-[0.98] border-indigo-400 bg-indigo-50/40"
+                          : cat.enabled
+                            ? "bg-white border-indigo-200/80"
+                            : "bg-slate-50/70 border-slate-200/70 opacity-65"
                       }`}
                     >
                       {isEditing ? (
@@ -809,9 +994,22 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                             type="text"
                             value={editingCatDesc}
                             onChange={(e) => setEditingCatDesc(e.target.value)}
-                            placeholder="Category sub-description / criteria"
+                            placeholder="Category description shown on certificates"
                             className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           />
+                          <select
+                            value={editingCatGroup}
+                            onChange={(e) =>
+                              setEditingCatGroup(e.target.value as AwardCategoryConfig["group"])
+                            }
+                            className="w-full px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                            <option value="FAITHFULNESS">Theme: Faithfulness and Consistency</option>
+                            <option value="SPIRITUAL">Theme: Spiritual Growth and Discipleship</option>
+                            <option value="CHARACTER">Theme: Character and Christian Leadership</option>
+                            <option value="SERVICE">Theme: Worship, Talent, and Service</option>
+                            <option value="CUSTOM">Theme: Custom Church Categories</option>
+                          </select>
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
@@ -824,11 +1022,15 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                                         ...c,
                                         name: cleanName,
                                         description: editingCatDesc.trim() || c.description,
+                                        group: editingCatGroup,
                                       }
                                     : c,
                                 );
                                 setEditingCatId(null);
-                                persistPlan({ ...localPlan, categories: nextCats }, "Category updated");
+                                persistGlobalCategories(
+                                  nextCats,
+                                  "Category updated across all churches and certificates",
+                                );
                               }}
                               className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1"
                             >
@@ -845,15 +1047,25 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                         </div>
                       ) : (
                         <>
-                          <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                          {canManageCategories && (
+                            <div
+                              className="mt-0.5 text-slate-300 hover:text-indigo-500 cursor-grab active:cursor-grabbing shrink-0"
+                              title="Drag to move to another theme"
+                            >
+                              <GripVertical size={15} />
+                            </div>
+                          )}
+                          <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-0">
                             <input
                               type="checkbox"
                               checked={cat.enabled}
+                              disabled={!canManageCategories}
                               onChange={(e) => {
+                                if (!canManageCategories) return;
                                 const nextCats = localPlan.categories.map((c) =>
                                   c.id === cat.id ? { ...c, enabled: e.target.checked } : c,
                                 );
-                                persistPlan({ ...localPlan, categories: nextCats });
+                                persistGlobalCategories(nextCats);
                               }}
                               className="mt-1 rounded text-indigo-600 focus:ring-indigo-500"
                             />
@@ -871,42 +1083,72 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
                               <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                                 {cat.description}
                               </p>
+                              {canManageCategories && (
+                                <div className="mt-2">
+                                  <select
+                                    value={cat.group}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => {
+                                      e.stopPropagation();
+                                      handleMoveCategoryToTheme(
+                                        cat.id,
+                                        e.target.value as AwardCategoryConfig["group"],
+                                      );
+                                    }}
+                                    aria-label={`Move ${cat.name} to another theme`}
+                                    className="px-2 py-1 rounded-lg bg-slate-50 hover:bg-indigo-50/60 border border-slate-200 text-[10px] font-bold text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                  >
+                                    <option value="FAITHFULNESS">Theme: Faithfulness</option>
+                                    <option value="SPIRITUAL">Theme: Spiritual</option>
+                                    <option value="CHARACTER">Theme: Character</option>
+                                    <option value="SERVICE">Theme: Service</option>
+                                    <option value="CUSTOM">Theme: Custom</option>
+                                  </select>
+                                </div>
+                              )}
                             </div>
                           </label>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingCatId(cat.id);
-                                setEditingCatName(cat.name);
-                                setEditingCatDesc(cat.description);
-                              }}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
-                              title="Edit category and description"
-                            >
-                              <Edit2 size={14} />
-                            </button>
-                            {cat.isCustom && (
+                          {canManageCategories && (
+                            <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const nextCats = localPlan.categories.filter((c) => c.id !== cat.id);
-                                  const nextAsg = localPlan.assignments.filter((a) => a.categoryId !== cat.id);
-                                  persistPlan({ ...localPlan, categories: nextCats, assignments: nextAsg });
+                                  setEditingCatId(cat.id);
+                                  setEditingCatName(cat.name);
+                                  setEditingCatDesc(cat.description);
+                                  setEditingCatGroup(cat.group);
                                 }}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                                title="Delete custom category"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                                title="Edit category, description, and theme"
                               >
-                                <Trash2 size={14} />
+                                <Edit2 size={14} />
                               </button>
-                            )}
-                          </div>
+                              {cat.isCustom && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextCats = localPlan.categories.filter((c) => c.id !== cat.id);
+                                    persistGlobalCategories(
+                                      nextCats,
+                                      `Deleted "${cat.name}" across all churches`,
+                                      cat.id,
+                                    );
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                  title="Delete custom category"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </>
                       )}
                     </div>
                     );
                   })}
                 </div>
+                )}
               </div>
             );
           })}

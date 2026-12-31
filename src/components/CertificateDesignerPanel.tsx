@@ -6,7 +6,7 @@ import {
   CertificateElementKey,
   CertificateTemplateConfig,
 } from "../types";
-import { DEFAULT_AWARD_CATEGORIES } from "../services/awardsEngine";
+import { getEffectiveAwardCategories } from "../services/awardsEngine";
 import {
   ALL_CERTIFICATE_ELEMENTS,
   CERTIFICATE_THEME_PRESETS,
@@ -42,16 +42,8 @@ export const CertificateDesignerPanel: React.FC<CertificateDesignerPanelProps> =
 }) => {
   const allCats = useMemo(() => {
     if (categories && categories.length > 0) return categories;
-    // Merge default categories with any custom categories saved in yearEndAwards
-    const map = new Map<string, AwardCategoryConfig>();
-    DEFAULT_AWARD_CATEGORIES.forEach((c) => map.set(c.id, c));
-    Object.values(settings.yearEndAwards || {}).forEach((p) => {
-      (p.categories || []).forEach((c) => {
-        if (!map.has(c.id)) map.set(c.id, c);
-      });
-    });
-    return Array.from(map.values());
-  }, [categories, settings.yearEndAwards]);
+    return getEffectiveAwardCategories(settings);
+  }, [categories, settings]);
 
   const [targetScope, setTargetScope] = useState<string>("DEFAULT");
   const [savedPing, setSavedPing] = useState(false);
