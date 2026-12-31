@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from "react";
-import { subscribeToData, loadData, getInstantData, markNotificationRead, clearNotifications, recordActivityNotification, flushPendingWrites, resetDemoData, clearAllCachedPii } from "./services/storageService";
+import { subscribeToData, subscribeSyncStatus, loadData, getInstantData, markNotificationRead, clearNotifications, recordActivityNotification, flushPendingWrites, resetDemoData, clearAllCachedPii } from "./services/storageService";
 import { subscribeCoherence } from "./services/coherenceEngine";
 import { isDemoMode } from "./services/demoData";
 import { sanitizeUserForStorage } from "./services/securityService";
@@ -688,17 +688,34 @@ const App: React.FC = () => {
 
     init();
 
-    // Subscribe to background data changes and update state directly
+    // Subscribe to background data changes and update state immediately with fresh reference
     const unsubData = subscribeToData((freshData) => {
-      setData(freshData);
-      setLastSynced(new Date());
-      setSyncStatus("Cloud Synced");
+      setData({ ...freshData });
+    });
+
+    // Subscribe to real Firestore write confirmation status (never falsely claiming synced on failed writes)
+    const unsubSyncStatus = subscribeSyncStatus((info) => {
+      if (isDemoMode()) return;
+      if (info.state === "SAVING") {
+        setSyncStatus("Saving...");
+        setSyncError(null);
+      } else if (info.state === "SYNCED") {
+        setSyncStatus("Cloud Synced");
+        setSyncError(null);
+        if (info.lastSyncedAt) setLastSynced(new Date(info.lastSyncedAt));
+      } else if (info.state === "OFFLINE_QUEUED") {
+        setSyncStatus("Offline (Queued)");
+        setSyncError(null);
+      } else if (info.state === "ERROR") {
+        setSyncStatus("Retrying Save...");
+        setSyncError(info.errorMessage || "Save retrying");
+      }
     });
 
     // Cross-component coherence listener: propagate any domain mutation across all views immediately
     const unsubCoherence = subscribeCoherence((evt) => {
       if (evt.data) {
-        setData(evt.data);
+        setData({ ...evt.data });
       }
     });
 
@@ -724,6 +741,7 @@ const App: React.FC = () => {
     return () => {
       if (unsubscribeRealtime) unsubscribeRealtime();
       unsubData();
+      unsubSyncStatus();
       unsubCoherence();
       window.removeEventListener("branchRenamed", handleBranchRenamed);
     };
@@ -767,43 +785,34 @@ const App: React.FC = () => {
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
     if (currentUser) {
-      // Periodic sync every 60 seconds
+      // Periodic background sync safety net every 60 seconds (flushes any pending/retried writes)
       interval = setInterval(async () => {
-        if (!isSyncing) {
-          const result = await Promise.resolve({ success: true });
-          if (result.success) {
-            refreshData();
-            setLastSynced(new Date());
-            setSyncStatus("Cloud Synced");
-          }
+        if (!isSyncing && navigator.onLine !== false) {
+          await flushPendingWrites().catch(console.warn);
         }
       }, 60000);
 
       const handleVisibilityChange = async () => {
         if (document.visibilityState === "visible" && !isSyncing) {
           if (navigator.onLine !== false) {
-            await flushPendingWrites();
-            await loadData(true);
+            await flushPendingWrites().catch(console.warn);
+            await loadData(true).catch(console.warn);
             refreshData();
-            setLastSynced(new Date());
-            setSyncStatus("Cloud Synced");
           } else {
-            setSyncStatus("Offline Mode (Saved Locally)");
+            setSyncStatus("Offline (Saved Locally)");
           }
         }
       };
 
       const handleOnline = async () => {
         setSyncStatus("Syncing...");
-        await flushPendingWrites();
-        await loadData(true);
+        await flushPendingWrites().catch(console.warn);
+        await loadData(true).catch(console.warn);
         await refreshData();
-        setLastSynced(new Date());
-        setSyncStatus("Cloud Synced");
       };
 
       const handleOffline = () => {
-        setSyncStatus("Offline Mode (Saved Locally)");
+        setSyncStatus("Offline (Saved Locally)");
       };
 
       document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -826,8 +835,11 @@ const App: React.FC = () => {
 
   const refreshData = useCallback(async () => {
     try {
+      // Instant 0ms local state update first so UI never lags behind a save
+      const instant = getInstantData();
+      setData({ ...instant });
       const dbData = await loadData();
-      setData(dbData);
+      setData({ ...dbData });
       return { success: true };
     } catch (err) {
       console.error(err);

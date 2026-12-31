@@ -16,16 +16,26 @@ export interface ReleaseLog {
   changes: string[];
 }
 
-export const APP_VERSION = "1.26.0";
-export const APP_RELEASE_NAME = "Global Cohesive Award Categories, Smart Theme Apportionment, and Drag-and-Drop";
+export const APP_VERSION = "1.26.1";
+export const APP_RELEASE_NAME = "Serialized Guaranteed Cloud Persistence and Instant 0ms Sync";
 export const APP_BUILD_DATE = "2026-12-31";
 
 export const CHANGELOG: ReleaseLog[] = [
   {
+    version: "1.26.1",
+    date: "2026-12-31",
+    title: "Serialized Guaranteed Cloud Persistence and Instant 0ms Sync",
+    badge: "Current Release",
+    changes: [
+      "Unified every database write through a single strictly serialized, lock-protected commit pipeline (commitLocalAndSync and flushPendingWrites) that updates the UI at 0ms, protects in-flight and queued edits against incoming Firestore snapshots (even under localStorage quota limits), and auto-retries failed writes every 4 seconds without dropping newer changes.",
+      "Hardened Partitioned Shard writes (firestoreShards.ts) with strictly monotonic manifest timestamps, post-commit version watermarks, stale bucket cleanup, safe legacy appData/main mirroring under 850 KB, and discriminated load errors so transient network glitches never fall back to stale data.",
+      "Fixed multi-branch attendance record collision in saveAttendance, stopped local background writes from wiping unsaved Attendance Taker drafts or Settings/Awards form edits, fixed duplicate attendance deletion and manual cloud sync in Settings, and wired truthful live sync indicators (Saving..., Cloud Synced, Offline Queued, Retrying Save...).",
+    ],
+  },
+  {
     version: "1.26.0",
     date: "2026-12-31",
     title: "Global Cohesive Award Categories, Smart Theme Apportionment, and Drag-and-Drop",
-    badge: "Current Release",
     changes: [
       "Added a globally synchronized award category catalog (settings.awardCategoryCatalog) so Admins, Zonal Heads, and Branch Coordinators can add, edit, move, enable, or delete award categories and descriptions once and see changes reflect immediately across all churches, branches, years, certificates, and Settings -> Certificate Studio.",
       "Added Sanctuary Steward Award under Worship, Talent, and Service for children assisting with post-service cleaning and set-down.",

@@ -179,10 +179,17 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
   );
 
   const [localPlan, setLocalPlan] = useState<YearlyChurchAwardsPlan>(plan);
+  const lastExternalPlanSigRef = useRef<string>(
+    `${plan.key}::${plan.updatedAt}::${JSON.stringify(plan.categories)}`,
+  );
 
   useEffect(() => {
-    setLocalPlan(plan);
-    setMinSundaysInput(String(plan.minSundaysThreshold ?? 8));
+    const sig = `${plan.key}::${plan.updatedAt}::${JSON.stringify(plan.categories)}`;
+    if (sig !== lastExternalPlanSigRef.current) {
+      lastExternalPlanSigRef.current = sig;
+      setLocalPlan(plan);
+      setMinSundaysInput(String(plan.minSundaysThreshold ?? 8));
+    }
   }, [plan]);
 
   useEffect(() => {
@@ -285,6 +292,7 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
       key: buildAwardsPlanKey(nextPlan.year, nextPlan.church, nextPlan.branchId),
       updatedAt: new Date().toISOString(),
     };
+    lastExternalPlanSigRef.current = `${stamped.key}::${stamped.updatedAt}::${JSON.stringify(stamped.categories)}`;
     setLocalPlan(stamped);
     setIsSaving(true);
     try {
@@ -292,10 +300,13 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
         ...(data.settings?.yearEndAwards || {}),
         [stamped.key]: stamped,
       };
-      await updateSettings({
-        ...data.settings,
-        yearEndAwards: nextMap,
-      });
+      await updateSettings(
+        {
+          ...data.settings,
+          yearEndAwards: nextMap,
+        },
+        true,
+      );
       onUpdate();
       if (notice) {
         setStatusNotice(notice);
@@ -343,11 +354,15 @@ export const YearEndAwardsStudio: React.FC<YearEndAwardsStudioProps> = ({
       });
       cascadedPlans[updatedLocalPlan.key] = updatedLocalPlan;
 
-      await updateSettings({
-        ...data.settings,
-        awardCategoryCatalog: nextCategories.map((c) => ({ ...c })),
-        yearEndAwards: cascadedPlans,
-      });
+      lastExternalPlanSigRef.current = `${updatedLocalPlan.key}::${updatedLocalPlan.updatedAt}::${JSON.stringify(updatedLocalPlan.categories)}`;
+      await updateSettings(
+        {
+          ...data.settings,
+          awardCategoryCatalog: nextCategories.map((c) => ({ ...c })),
+          yearEndAwards: cascadedPlans,
+        },
+        true,
+      );
       onUpdate();
       if (notice) {
         setStatusNotice(notice);

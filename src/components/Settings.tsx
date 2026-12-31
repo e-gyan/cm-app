@@ -10,6 +10,10 @@ import {
   applyStatusAutomationRulesNow,
   computeStorageArchitectureHealth,
   migrateToPartitionedShardsNow,
+  deleteAttendanceRecord,
+  flushPendingWrites,
+  loadData,
+  getLastSyncStatus,
 } from "../services/storageService";
 import {
   getDriveArchiveStatus,
@@ -140,13 +144,19 @@ const Settings: React.FC<SettingsProps> = ({
     sessionStorage.setItem("settings_menu_collapsed", String(isSettingsMenuCollapsed));
   }, [isSettingsMenuCollapsed]);
 
-  // Local state for editing
+  // Local state for editing — only resync from props when external settings actually changed
   const [localSettings, setLocalSettings] = useState<AppSettings>(
     data.settings,
   );
+  const lastExternalSettingsJsonRef = useRef<string>(
+    JSON.stringify(data.settings || {}),
+  );
 
   useEffect(() => {
-    if (data.settings) {
+    if (!data.settings) return;
+    const incomingJson = JSON.stringify(data.settings);
+    if (incomingJson !== lastExternalSettingsJsonRef.current) {
+      lastExternalSettingsJsonRef.current = incomingJson;
       setLocalSettings(data.settings);
     }
   }, [data.settings]);
@@ -214,17 +224,13 @@ const Settings: React.FC<SettingsProps> = ({
     }
   };
 
-  const deleteDuplicateRecord = async (recordToDelete) => {
+  const deleteDuplicateRecord = async (recordToDelete: any) => {
     if (!window.confirm("Are you sure you want to delete this attendance record? This action cannot be undone.")) return;
-    
-    // Find index of the exact record
-    const index = data.attendance.indexOf(recordToDelete);
-    if (index > -1) {
-      data.attendance.splice(index, 1);
-      await (true);
+    if (recordToDelete?.id) {
+      await deleteAttendanceRecord(recordToDelete.id);
       onUpdate();
-      setStatusMsg({ type: "success", text: "Record deleted successfully." });
-      scanForDuplicates(); // Rescan
+      setStatusMsg({ type: "success", text: "Duplicate record deleted and synced to database." });
+      scanForDuplicates();
     }
   };
 
@@ -363,11 +369,25 @@ const Settings: React.FC<SettingsProps> = ({
   const saveConfig = async () => {
     setIsSavingPerms(true);
     try {
-      await updateSettings(localSettings);
-      setStatusMsg({ type: "success", text: "Settings saved successfully to database" });
+      lastExternalSettingsJsonRef.current = JSON.stringify(localSettings || {});
+      await updateSettings(localSettings, true);
+      const syncState = getLastSyncStatus();
+      if (syncState.state === "OFFLINE_QUEUED") {
+        setStatusMsg({
+          type: "success",
+          text: "Saved locally and queued - will sync automatically when back online",
+        });
+      } else if (syncState.state === "ERROR") {
+        setStatusMsg({
+          type: "error",
+          text: `Saved locally, retrying cloud sync: ${syncState.errorMessage || "Connection issue"}`,
+        });
+      } else {
+        setStatusMsg({ type: "success", text: "Settings saved and synced to database" });
+      }
       setPermsSaveSuccess(true);
       setTimeout(() => setPermsSaveSuccess(false), 3000);
-      setTimeout(() => setStatusMsg(null), 3000);
+      setTimeout(() => setStatusMsg(null), 3500);
       onUpdate();
     } catch (e: any) {
       console.error("Save settings error:", e);
@@ -403,19 +423,21 @@ const Settings: React.FC<SettingsProps> = ({
   const handleManualSync = async () => {
     if (
       !window.confirm(
-        "WARNING: This will overwrite any unsaved local changes with what is on the cloud. Proceed?",
+        "Flush pending changes and pull latest data from the cloud database now?",
       )
     )
       return;
     setIsSyncing(true);
-    const res = { success: true, message: "" };
-    if (res.success) {
-      setStatusMsg({ type: "success", text: "Cloud pull successful" });
+    try {
+      await flushPendingWrites();
+      await loadData(true);
       onUpdate();
-    } else {
-      setStatusMsg({ type: "error", text: "Sync failed" });
+      setStatusMsg({ type: "success", text: "Cloud database sync completed" });
+    } catch (err: any) {
+      setStatusMsg({ type: "error", text: "Sync failed: " + (err?.message || "Network error") });
+    } finally {
+      setIsSyncing(false);
     }
-    setIsSyncing(false);
   };
 
   

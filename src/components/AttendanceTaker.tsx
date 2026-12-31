@@ -720,17 +720,14 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
     isSundayDate,
   ]);
 
-  // Auto-refresh listener triggered by real-time sync
+  // Auto-refresh listener triggered by real-time remote cloud sync only
   useEffect(() => {
-    const handleDataUpdated = async () => {
-      // Re-fetch latest data explicitly
-      await Promise.resolve();
-      onUpdate();
+    const handleDataUpdated = (evt: Event) => {
+      const source = (evt as CustomEvent<{ source?: string }>)?.detail?.source;
+      // Ignore our own local optimistic writes so active checkmarks/drafts are NEVER wiped
+      if (source === "local") return;
 
-      // We do not want stale drafts to override incoming cloud data updates.
-      // So if a remote update happens, we clear the draft.
-      // This will allow the main attendance loader useEffect to re-run and
-      // pull in the genuine fresh remote state without seeing a local draft.
+      onUpdate();
       if (selectedDate) {
         sessionStorage.removeItem(
           `attendance_draft_${effectiveChurch}_${attendanceMode}_${selectedDate}`,
@@ -1043,15 +1040,15 @@ const AttendanceTaker: React.FC<AttendanceTakerProps> = ({
           });
         }
 
-        // Determine changes
+        // Determine changes (clone before sorting to avoid mutating cached records in place)
         const oldPresent = existingRecord
-          ? existingRecord.presentMemberIds.sort().join(",")
+          ? [...existingRecord.presentMemberIds].sort().join(",")
           : "";
-        const newPresent = finalPresent.sort().join(",");
+        const newPresent = [...finalPresent].sort().join(",");
         const oldPunctual = existingRecord
-          ? (existingRecord.punctualMemberIds || []).sort().join(",")
+          ? [...(existingRecord.punctualMemberIds || [])].sort().join(",")
           : "";
-        const newPunctual = finalPunctual.sort().join(",");
+        const newPunctual = [...finalPunctual].sort().join(",");
         const oldMapStr = JSON.stringify(existingRecord?.serviceMap || {});
         const newMapStr = JSON.stringify(finalServiceMap);
         const oldEventName = existingRecord?.eventName || "";

@@ -283,22 +283,29 @@ export const computeStorageArchitectureHealth = (
   };
 };
 
+export type PartitionedLoadResult =
+  | { status: "LOADED"; data: Partial<AppData> }
+  | { status: "NOT_MIGRATED" }
+  | { status: "PERMISSION_DENIED" }
+  | { status: "ERROR"; error: unknown };
+
 /**
  * Loads all partitioned shards if `appShards/manifest` exists.
- * Returns null if not yet migrated or if rules prevent reading `appShards`.
+ * Distinguishes cleanly between not-yet-migrated, permission-denied, and transient network errors
+ * so a transient network glitch NEVER silently falls back to stale `appData/main`.
  */
-export const loadPartitionedCloudData = async (): Promise<Partial<AppData> | null> => {
+export const loadPartitionedCloudData = async (): Promise<PartitionedLoadResult> => {
   try {
     const manifestSnap = await getDoc(getShardRef(SHARD_MANIFEST_DOC));
     if (!manifestSnap.exists()) {
       currentStorageMode = "LEGACY_SINGLE_DOC";
-      return null;
+      return { status: "NOT_MIGRATED" };
     }
 
     const manifest = manifestSnap.data() as ShardManifest;
     if (!manifest || (manifest.schemaVersion || 0) < 2) {
       currentStorageMode = "LEGACY_SINGLE_DOC";
-      return null;
+      return { status: "NOT_MIGRATED" };
     }
 
     lastManifest = manifest;
@@ -359,27 +366,31 @@ export const loadPartitionedCloudData = async (): Promise<Partial<AppData> | nul
     });
 
     return {
-      settings: settingsDoc.settings || {},
-      targets: settingsDoc.targets || {},
-      members,
-      attendance,
-      outreachSessions: Array.isArray(outreachDoc.outreachSessions)
-        ? outreachDoc.outreachSessions
-        : [],
-      prayerSchedule: Array.isArray(outreachDoc.prayerSchedule)
-        ? outreachDoc.prayerSchedule
-        : [],
-      transactions,
-      notifications: Array.isArray(notifDoc.notifications) ? notifDoc.notifications : [],
-      lastUpdated: manifest.updatedAt,
+      status: "LOADED",
+      data: {
+        settings: settingsDoc.settings || {},
+        targets: settingsDoc.targets || {},
+        members,
+        attendance,
+        outreachSessions: Array.isArray(outreachDoc.outreachSessions)
+          ? outreachDoc.outreachSessions
+          : [],
+        prayerSchedule: Array.isArray(outreachDoc.prayerSchedule)
+          ? outreachDoc.prayerSchedule
+          : [],
+        transactions,
+        notifications: Array.isArray(notifDoc.notifications) ? notifDoc.notifications : [],
+        lastUpdated: manifest.updatedAt,
+      },
     };
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       currentStorageMode = "LEGACY_FALLBACK";
       currentFallbackReason =
         "Deploy updated firestore.rules (firebase deploy --only firestore:rules) to activate Partitioned Shards.";
+      return { status: "PERMISSION_DENIED" };
     }
-    return null;
+    return { status: "ERROR", error };
   }
 };
 
@@ -389,9 +400,9 @@ export const loadPartitionedCloudData = async (): Promise<Partial<AppData> | nul
  */
 export const migrateFullDataToShards = async (
   fullData: AppData,
-): Promise<{ ok: boolean; shardCount: number; error?: string }> => {
+): Promise<{ ok: boolean; shardCount: number; permissionDenied?: boolean; error?: string }> => {
   try {
-    const now = Date.now();
+    const now = Math.max(Date.now(), (lastManifest?.updatedAt || 0) + 1);
     const memberBuckets = partitionMembersIntoBuckets(fullData.members || []);
     const attShards = partitionAttendanceByYear(fullData.attendance || []);
     const finShards = partitionFinancesByYear(fullData.transactions || []);
@@ -496,7 +507,8 @@ export const migrateFullDataToShards = async (
 
     return { ok: true, shardCount: allWrites.length };
   } catch (error: any) {
-    if (isPermissionDeniedError(error)) {
+    const denied = isPermissionDeniedError(error);
+    if (denied) {
       currentStorageMode = "LEGACY_FALLBACK";
       currentFallbackReason =
         "Deploy updated firestore.rules (firebase deploy --only firestore:rules) to activate Partitioned Shards.";
@@ -504,6 +516,7 @@ export const migrateFullDataToShards = async (
     return {
       ok: false,
       shardCount: 0,
+      permissionDenied: denied,
       error: error?.message || "Failed to write partitioned shards.",
     };
   }
@@ -525,15 +538,18 @@ export const writeDirtyShards = async (
   // If shards have not been initialized yet, perform full initial migration on first write
   if (currentStorageMode !== "SHARDED_V2" || !lastManifest) {
     const res = await migrateFullDataToShards(fullData);
-    return res.ok;
+    if (res.ok) return true;
+    if (res.permissionDenied) return false;
+    throw new Error(res.error || "Transient shard migration failure");
   }
 
   try {
-    const now = Date.now();
+    const now = Math.max(Date.now(), (lastManifest?.updatedAt || 0) + 1);
     const ops: Array<{ id: string; payload: Record<string, any> }> = [];
+    const prevMemberBuckets = [...(lastManifest.memberBuckets || ["members_0"])];
     const nextManifest: ShardManifest = {
       schemaVersion: 2,
-      memberBuckets: [...(lastManifest.memberBuckets || ["members_0"])],
+      memberBuckets: [...prevMemberBuckets],
       attendanceYears: [...(lastManifest.attendanceYears || [])],
       financeYears: [...(lastManifest.financeYears || [])],
       shardVersions: { ...(lastManifest.shardVersions || {}) },
@@ -621,7 +637,6 @@ export const writeDirtyShards = async (
 
     ops.forEach((op) => {
       nextManifest.shardVersions[op.id] = now;
-      localShardVersions.set(op.id, now);
     });
 
     const batch = writeBatch(db);
@@ -631,7 +646,35 @@ export const writeDirtyShards = async (
     batch.set(getShardRef(SHARD_MANIFEST_DOC), nextManifest);
     await batch.commit();
 
+    // Update local shard version watermarks ONLY AFTER Firestore confirms commit
+    ops.forEach((op) => {
+      localShardVersions.set(op.id, now);
+    });
     lastManifest = nextManifest;
+
+    // Clean up obsolete trailing member buckets if member list shrank
+    if ("members" in partialUpdates) {
+      const nextBucketSet = new Set(nextManifest.memberBuckets);
+      const staleBuckets = prevMemberBuckets.filter((id) => !nextBucketSet.has(id));
+      if (staleBuckets.length > 0) {
+        Promise.all(staleBuckets.map((id) => deleteDoc(getShardRef(id)).catch(() => {}))).catch(() => {});
+      }
+    }
+
+    // Best-effort consistency mirror to legacy `appData/main` while total payload < 850 KB
+    // so older cached devices or tabs never see stale data. Automatically skips once > 850 KB.
+    try {
+      if (estimateJsonBytes(fullData) < 850_000) {
+        const legacyPatch = sanitizeForFirestore({
+          ...partialUpdates,
+          lastUpdated: now,
+        });
+        setDoc(doc(db, "appData", "main"), legacyPatch, { merge: true }).catch(() => {});
+      }
+    } catch {
+      // Non-critical mirror; appShards/* is authoritative
+    }
+
     return true;
   } catch (error) {
     if (isPermissionDeniedError(error)) {

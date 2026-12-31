@@ -826,7 +826,7 @@ const saveLocalCache = (data: AppData) => {
   }
 };
 
-const notifySubscribers = (data: AppData) => {
+const notifySubscribers = (data: AppData, source: "local" | "remote" = "local") => {
   activeSubscribers.forEach((cb) => {
     try {
       cb(data);
@@ -835,48 +835,108 @@ const notifySubscribers = (data: AppData) => {
     }
   });
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("dataUpdated"));
+    window.dispatchEvent(new CustomEvent("dataUpdated", { detail: { source } }));
   }
   emitCoherence("ALL", "data_updated", data);
+};
+
+export type CloudSyncState = "IDLE" | "SAVING" | "SYNCED" | "OFFLINE_QUEUED" | "ERROR";
+
+export interface CloudSyncStatusInfo {
+  state: CloudSyncState;
+  lastSyncedAt?: number;
+  errorMessage?: string;
+}
+
+const syncStatusListeners = new Set<(info: CloudSyncStatusInfo) => void>();
+let currentSyncStatusInfo: CloudSyncStatusInfo = { state: "IDLE" };
+
+export const getLastSyncStatus = (): CloudSyncStatusInfo => currentSyncStatusInfo;
+
+const emitSyncStatus = (info: CloudSyncStatusInfo) => {
+  currentSyncStatusInfo = info;
+  syncStatusListeners.forEach((cb) => {
+    try {
+      cb(info);
+    } catch {}
+  });
+};
+
+export const subscribeSyncStatus = (cb: (info: CloudSyncStatusInfo) => void): (() => void) => {
+  syncStatusListeners.add(cb);
+  cb(currentSyncStatusInfo);
+  return () => {
+    syncStatusListeners.delete(cb);
+  };
+};
+
+const getProtectedLocalOverlay = (): Partial<AppData> => {
+  return {
+    ...getOfflineQueue(),
+    ...inFlightUpdates,
+    ...pendingUpdates,
+  };
+};
+
+const hasLocalUnsyncedWrites = (): boolean => {
+  return (
+    Object.keys(pendingUpdates).length > 0 ||
+    Object.keys(inFlightUpdates).length > 0 ||
+    Object.keys(getOfflineQueue()).length > 0
+  );
 };
 
 const fetchFromCloud = async (): Promise<AppData> => {
   try {
     // Phase 2: Try Partitioned Shards (v2) first for fast, unlimited-scale reads
-    const shardedRaw = await loadPartitionedCloudData();
-    if (shardedRaw) {
-      const queued = { ...getOfflineQueue(), ...pendingUpdates };
+    const shardResult = await loadPartitionedCloudData();
+    if (shardResult.status === "LOADED") {
+      const overlay = getProtectedLocalOverlay();
       const mergedRaw =
-        Object.keys(queued).length > 0
-          ? { ...shardedRaw, ...queued }
-          : shardedRaw;
+        Object.keys(overlay).length > 0
+          ? { ...shardResult.data, ...overlay }
+          : shardResult.data;
       const data = parseAppDataDoc(mergedRaw);
       memoryCache = data;
       saveLocalCache(data);
-      notifySubscribers(data);
-      if (Object.keys(queued).length > 0) {
+      notifySubscribers(data, "remote");
+      if (hasLocalUnsyncedWrites()) {
         flushPendingWrites().catch(console.warn);
+      } else {
+        emitSyncStatus({ state: "SYNCED", lastSyncedAt: Date.now() });
       }
       return data;
+    }
+
+    // If a transient network error occurred reading shards, DO NOT regress to stale appData/main
+    if (shardResult.status === "ERROR") {
+      if (memoryCache) return memoryCache;
+      const local = loadLocalCache();
+      if (local) {
+        memoryCache = local;
+        return local;
+      }
     }
 
     // Fallback or first-time load from legacy single doc `appData/main`
     const docSnap = await getDoc(getAppDataRef());
     if (docSnap.exists()) {
-      const queued = { ...getOfflineQueue(), ...pendingUpdates };
+      const overlay = getProtectedLocalOverlay();
       const mergedRaw =
-        Object.keys(queued).length > 0
-          ? { ...docSnap.data(), ...queued }
+        Object.keys(overlay).length > 0
+          ? { ...docSnap.data(), ...overlay }
           : docSnap.data();
       const data = parseAppDataDoc(mergedRaw);
       memoryCache = data;
       saveLocalCache(data);
-      notifySubscribers(data);
-      if (Object.keys(queued).length > 0) {
+      notifySubscribers(data, "remote");
+      if (hasLocalUnsyncedWrites()) {
         flushPendingWrites().catch(console.warn);
+      } else {
+        emitSyncStatus({ state: "SYNCED", lastSyncedAt: Date.now() });
       }
       // Seamless background migration to Partitioned Shards (keeps appData/main intact as backup)
-      if (getCloudStorageMode() === "LEGACY_SINGLE_DOC") {
+      if (shardResult.status === "NOT_MIGRATED" && getCloudStorageMode() === "LEGACY_SINGLE_DOC") {
         migrateFullDataToShards(data).catch(() => {});
       }
       return data;
@@ -963,16 +1023,16 @@ export const subscribeToData = (callback: (data: AppData) => void) => {
     () => memoryCache,
     (delta) => {
       const base = memoryCache || loadLocalCache() || parseAppDataDoc({});
-      const queued = { ...getOfflineQueue(), ...pendingUpdates };
+      const overlay = getProtectedLocalOverlay();
       const mergedRaw = {
         ...base,
         ...delta,
-        ...(Object.keys(queued).length > 0 ? queued : {}),
+        ...(Object.keys(overlay).length > 0 ? overlay : {}),
       };
       const freshData = parseAppDataDoc(mergedRaw);
       memoryCache = freshData;
       saveLocalCache(freshData);
-      notifySubscribers(freshData);
+      notifySubscribers(freshData, "remote");
     },
   );
 
@@ -982,15 +1042,15 @@ export const subscribeToData = (callback: (data: AppData) => void) => {
     (docSnap) => {
       if (getCloudStorageMode() === "SHARDED_V2") return;
       if (docSnap.exists()) {
-        const queued = { ...getOfflineQueue(), ...pendingUpdates };
+        const overlay = getProtectedLocalOverlay();
         const mergedRaw =
-          Object.keys(queued).length > 0
-            ? { ...docSnap.data(), ...queued }
+          Object.keys(overlay).length > 0
+            ? { ...docSnap.data(), ...overlay }
             : docSnap.data();
         const freshData = parseAppDataDoc(mergedRaw);
         memoryCache = freshData;
         saveLocalCache(freshData);
-        notifySubscribers(freshData);
+        notifySubscribers(freshData, "remote");
       }
     },
     (error) => {
@@ -1005,64 +1065,189 @@ export const subscribeToData = (callback: (data: AppData) => void) => {
   };
 };
 
-// Debounced / Batched Firestore Writer for High-Volume Operations
+// Strictly Serialized, Lock-Protected Firestore Writer with In-Flight Overlay & Auto-Retry
 let pendingUpdates: Partial<AppData> = {};
+let inFlightUpdates: Partial<AppData> = {};
 let writeTimeout: any = null;
+let retryTimeout: any = null;
+let activeFlushPromise: Promise<void> | null = null;
 
 /**
- * Persists pending updates immediately into the durable offline queue and
- * schedules a non-blocking coalesced Firestore flush so component saves are 0ms instant.
+ * Atomically updates in-memory state + local cache + durable write queue at 0ms,
+ * notifies all UI subscribers immediately, and either flushes right away or coalesces.
  */
-const scheduleInstantSync = (updates: Partial<AppData>, delayMs: number = 120) => {
-  pendingUpdates = { ...pendingUpdates, ...updates };
+const commitLocalAndSync = async (
+  nextData: AppData,
+  updates: Partial<AppData>,
+  options: { immediate?: boolean; delayMs?: number } = {},
+): Promise<void> => {
+  const stampedTs = Date.now();
+  const stampedData: AppData = { ...nextData, lastUpdated: stampedTs };
+  const stampedUpdates: Partial<AppData> = { ...updates, lastUpdated: stampedTs };
+
+  // 1. Protect write in pendingUpdates + offline queue BEFORE notifying subscribers
+  //    so no concurrent onSnapshot or fetchFromCloud can ever clobber it
+  pendingUpdates = { ...pendingUpdates, ...stampedUpdates };
+  memoryCache = stampedData;
+  saveLocalCache(stampedData);
+
   if (!isDemoMode()) {
-    const offlineQueue = getOfflineQueue();
-    saveOfflineQueue({ ...offlineQueue, ...pendingUpdates });
+    saveOfflineQueue(getProtectedLocalOverlay());
+    if (typeof window !== "undefined" && navigator.onLine === false) {
+      emitSyncStatus({ state: "OFFLINE_QUEUED" });
+    } else {
+      emitSyncStatus({ state: "SAVING" });
+    }
   }
+
+  // 2. Instant 0ms UI update
+  notifySubscribers(stampedData, "local");
+
+  // 3. Flush to Firestore immediately or coalesced
+  if (options.immediate) {
+    await flushPendingWrites();
+  } else {
+    if (writeTimeout) {
+      clearTimeout(writeTimeout);
+    }
+    writeTimeout = setTimeout(() => {
+      writeTimeout = null;
+      flushPendingWrites().catch(console.error);
+    }, options.delayMs ?? 80);
+  }
+};
+
+/**
+ * Persists pending updates immediately into memory + durable offline queue and
+ * schedules a non-blocking coalesced Firestore flush so component saves are 0ms instant
+ * and guaranteed never to race or get overwritten by stale snapshots.
+ */
+const scheduleInstantSync = (updates: Partial<AppData>, delayMs: number = 100) => {
+  const stamped: Partial<AppData> = {
+    ...updates,
+    lastUpdated: Date.now(),
+  };
+  pendingUpdates = { ...pendingUpdates, ...stamped };
+
+  if (memoryCache) {
+    memoryCache = { ...memoryCache, lastUpdated: stamped.lastUpdated };
+    saveLocalCache(memoryCache);
+  }
+
+  if (!isDemoMode()) {
+    saveOfflineQueue(getProtectedLocalOverlay());
+    if (typeof window !== "undefined" && navigator.onLine === false) {
+      emitSyncStatus({ state: "OFFLINE_QUEUED" });
+    } else {
+      emitSyncStatus({ state: "SAVING" });
+    }
+  }
+
   if (writeTimeout) {
     clearTimeout(writeTimeout);
   }
   writeTimeout = setTimeout(() => {
+    writeTimeout = null;
     flushPendingWrites().catch(console.error);
   }, delayMs);
 };
 
-export const flushPendingWrites = async () => {
+export const flushPendingWrites = async (): Promise<void> => {
   if (isDemoMode()) {
     if (writeTimeout) {
       clearTimeout(writeTimeout);
       writeTimeout = null;
     }
     pendingUpdates = {};
+    inFlightUpdates = {};
     return;
   }
+
   if (writeTimeout) {
     clearTimeout(writeTimeout);
     writeTimeout = null;
   }
-  const offlineQueue = getOfflineQueue();
-  const payload = { ...offlineQueue, ...pendingUpdates };
-  pendingUpdates = {};
-  if (Object.keys(payload).length > 0) {
-    // Persist payload immediately to local offline queue so in-flight snapshots never overwrite fresh local edits
-    saveOfflineQueue(payload);
-    if (typeof window !== "undefined" && navigator.onLine === false) {
-      return;
-    }
-    try {
-      const fullSnapshot = memoryCache || loadLocalCache();
-      const wroteShards = fullSnapshot
-        ? await writeDirtyShards(payload, fullSnapshot)
-        : false;
-      if (!wroteShards) {
-        await setDoc(getAppDataRef(), payload, { merge: true });
-      }
-      saveOfflineQueue({});
-    } catch (error) {
-      saveOfflineQueue(payload);
-      console.warn("[Offline Sync] Queued updates locally until connection returns:", error);
-    }
+  if (retryTimeout) {
+    clearTimeout(retryTimeout);
+    retryTimeout = null;
   }
+
+  // Strict serialization: if a flush is already running, wait for it and then loop for new edits
+  if (activeFlushPromise) {
+    await activeFlushPromise;
+    if (Object.keys(pendingUpdates).length > 0) {
+      return flushPendingWrites();
+    }
+    return;
+  }
+
+  const runFlushLoop = async () => {
+    while (true) {
+      const offlineQueue = getOfflineQueue();
+      const payload: Partial<AppData> = { ...offlineQueue, ...pendingUpdates };
+      pendingUpdates = {};
+
+      if (Object.keys(payload).length === 0) {
+        break;
+      }
+
+      // Hold payload in `inFlightUpdates` so incoming onSnapshot events NEVER clobber it
+      inFlightUpdates = payload;
+      saveOfflineQueue({ ...inFlightUpdates, ...pendingUpdates });
+
+      if (typeof window !== "undefined" && navigator.onLine === false) {
+        pendingUpdates = { ...inFlightUpdates, ...pendingUpdates };
+        inFlightUpdates = {};
+        emitSyncStatus({ state: "OFFLINE_QUEUED" });
+        break;
+      }
+
+      emitSyncStatus({ state: "SAVING" });
+
+      try {
+        const cleanPayload: Partial<AppData> = JSON.parse(JSON.stringify(payload));
+        const fullSnapshot = memoryCache || loadLocalCache();
+        const wroteShards = fullSnapshot
+          ? await writeDirtyShards(cleanPayload, fullSnapshot)
+          : false;
+        if (!wroteShards) {
+          await setDoc(getAppDataRef(), cleanPayload, { merge: true });
+        }
+
+        // Write succeeded! Clear inFlightUpdates and preserve ONLY any newer edits made mid-flight
+        inFlightUpdates = {};
+        if (Object.keys(pendingUpdates).length === 0) {
+          saveOfflineQueue({});
+          emitSyncStatus({ state: "SYNCED", lastSyncedAt: Date.now() });
+          break;
+        } else {
+          // Newer edits arrived while this write was in flight — keep them queued and loop!
+          saveOfflineQueue(pendingUpdates);
+        }
+      } catch (error: any) {
+        // Restore failed payload behind any newer edits so NOTHING is lost
+        pendingUpdates = { ...inFlightUpdates, ...pendingUpdates };
+        inFlightUpdates = {};
+        saveOfflineQueue(pendingUpdates);
+        const errMsg = error?.message || "Database write failed — retrying automatically";
+        emitSyncStatus({ state: "ERROR", errorMessage: errMsg });
+        console.warn("[Cloud Sync] Write failed, queued safely for automatic retry:", error);
+
+        // Schedule automatic retry in 4 seconds
+        retryTimeout = setTimeout(() => {
+          retryTimeout = null;
+          flushPendingWrites().catch(console.error);
+        }, 4000);
+        break;
+      }
+    }
+  };
+
+  activeFlushPromise = runFlushLoop().finally(() => {
+    activeFlushPromise = null;
+  });
+
+  await activeFlushPromise;
 };
 
 if (typeof window !== "undefined") {
@@ -1076,8 +1261,9 @@ if (typeof window !== "undefined") {
   });
   window.addEventListener("online", () => {
     console.log("[Offline Sync] Connection restored. Flushing queued writes...");
-    flushPendingWrites().catch(console.error);
-    loadData(true).catch(console.error);
+    flushPendingWrites()
+      .then(() => loadData(true))
+      .catch(console.error);
   });
 }
 
@@ -1102,43 +1288,13 @@ const saveOfflineQueue = (queue: Partial<AppData>) => {
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
     }
   } catch {
-    // Ignore storage quota errors
+    // Even if localStorage hits quota, inFlightUpdates + pendingUpdates remain protected in memory
   }
 };
 
+// Unified writer: routes through the exact same lock-protected serialized queue
 const updateMainDoc = async (updates: Partial<AppData>): Promise<void> => {
-  pendingUpdates = { ...pendingUpdates, ...updates };
-
-  if (writeTimeout) {
-    clearTimeout(writeTimeout);
-  }
-
-  return new Promise((resolve) => {
-    writeTimeout = setTimeout(async () => {
-      writeTimeout = null;
-      // Merge with any existing offline queue
-      const offlineQueue = getOfflineQueue();
-      const payload = { ...offlineQueue, ...pendingUpdates };
-      pendingUpdates = {};
-
-      try {
-        const fullSnapshot = memoryCache || loadLocalCache();
-        const wroteShards = fullSnapshot
-          ? await writeDirtyShards(payload, fullSnapshot)
-          : false;
-        if (!wroteShards) {
-          await setDoc(getAppDataRef(), payload, { merge: true });
-        }
-        saveOfflineQueue({}); // Clear offline queue on success
-      } catch (error) {
-        // Save to offline queue so it syncs immediately when connectivity returns
-        saveOfflineQueue(payload);
-        handleFirestoreError(error, OperationType.WRITE, "appShards/manifest");
-      } finally {
-        resolve();
-      }
-    }, 50);
-  });
+  scheduleInstantSync(updates, 80);
 };
 
 // Actor helper for audit notifications
@@ -1353,13 +1509,12 @@ export const saveMembers = async (members: Member[]) => {
   const sanitizedAttendance: AttendanceRecord[] = attendanceChanged
     ? JSON.parse(JSON.stringify(currentAttendance))
     : current.attendance;
-  memoryCache = { ...current, members: sanitizedMembers, attendance: sanitizedAttendance };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  await updateMainDoc(
+  await commitLocalAndSync(
+    { ...current, members: sanitizedMembers, attendance: sanitizedAttendance },
     attendanceChanged
       ? { members: sanitizedMembers, attendance: sanitizedAttendance }
-      : { members: sanitizedMembers }
+      : { members: sanitizedMembers },
+    { immediate: true },
   );
 };
 
@@ -1383,11 +1538,11 @@ export const addMember = async (member: Member) => {
   const rawMembers = [...current.members, normalizedMember];
   const { members: allocatedMembers } = ensureContinuousMemberAllocations(rawMembers);
   const members: Member[] = JSON.parse(JSON.stringify(allocatedMembers));
-  memoryCache = { ...current, members };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  pendingUpdates = { ...pendingUpdates, members };
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    { ...current, members },
+    { members },
+    { immediate: true },
+  );
 
   recordActivityNotification({
     message: `New member registered: ${normalizedMember.name} (${normalizedMember.assignedChurch || "General"})`,
@@ -1418,11 +1573,11 @@ export const addMembers = async (newMembersList: Member[]) => {
   const rawMembers = [...current.members, ...normalizedList];
   const { members: allocatedMembers } = ensureContinuousMemberAllocations(rawMembers);
   const members: Member[] = JSON.parse(JSON.stringify(allocatedMembers));
-  memoryCache = { ...current, members };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  pendingUpdates = { ...pendingUpdates, members };
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    { ...current, members },
+    { members },
+    { immediate: true },
+  );
 
   recordActivityNotification({
     message: `${normalizedList.length} new members imported/registered`,
@@ -1510,17 +1665,19 @@ export const updateMember = async (id: string, updates: Partial<Member>) => {
   }
 
   const sanitizedMembers: Member[] = JSON.parse(JSON.stringify(members));
-  memoryCache = { ...current, members: sanitizedMembers, attendance: nextAttendance };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("MEMBERS", "member_updated", memoryCache);
+  const nextData: AppData = { ...current, members: sanitizedMembers, attendance: nextAttendance };
+  await commitLocalAndSync(
+    nextData,
+    {
+      members: sanitizedMembers,
+      ...(attendanceChanged ? { attendance: nextAttendance } : {}),
+    },
+    { immediate: true },
+  );
+  emitCoherence("MEMBERS", "member_updated", memoryCache || nextData);
   if (attendanceChanged) {
-    emitCoherence("ATTENDANCE", "attendance_reconciled_on_transfer", memoryCache);
+    emitCoherence("ATTENDANCE", "attendance_reconciled_on_transfer", memoryCache || nextData);
   }
-  scheduleInstantSync({
-    members: sanitizedMembers,
-    ...(attendanceChanged ? { attendance: nextAttendance } : {}),
-  });
 
   if (targetMember && updates.status && updates.status !== targetMember.status) {
     recordActivityNotification({
@@ -1666,11 +1823,9 @@ export const syncHouseholdLinks = async (
   const rebalanced = ensureContinuousMemberAllocations(nextMembers).members;
   const sanitizedMembers: Member[] = JSON.parse(JSON.stringify(rebalanced));
 
-  memoryCache = { ...current, members: sanitizedMembers };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("MEMBERS", "household_links_synced", memoryCache);
-  scheduleInstantSync({ members: sanitizedMembers });
+  const nextData: AppData = { ...current, members: sanitizedMembers };
+  await commitLocalAndSync(nextData, { members: sanitizedMembers }, { immediate: true });
+  emitCoherence("MEMBERS", "household_links_synced", memoryCache || nextData);
 
   return { success: true };
 };
@@ -1678,11 +1833,11 @@ export const syncHouseholdLinks = async (
 export const deleteMember = async (id: string) => {
   const current = memoryCache || (await loadData());
   const members = current.members.filter((m) => m.id !== id);
-  memoryCache = { ...current, members };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  pendingUpdates = { ...pendingUpdates, members };
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    { ...current, members },
+    { members },
+    { immediate: true },
+  );
   if (!isDemoMode()) {
     deleteMemberPhoto(id).catch(() => {});
   }
@@ -1704,36 +1859,39 @@ export const bulkArchiveMembers = async (ids: string[]) => {
     return m;
   });
   members = ensureContinuousMemberAllocations(members).members;
-  memoryCache = { ...current, members };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("MEMBERS", "bulk_archived", memoryCache);
-  scheduleInstantSync({ members });
+  const nextData: AppData = { ...current, members };
+  await commitLocalAndSync(nextData, { members }, { immediate: true });
+  emitCoherence("MEMBERS", "bulk_archived", memoryCache || nextData);
   return { success: true, message: "" };
 };
 
 export const bulkDeleteMembers = async (ids: string[]) => {
   const current = memoryCache || (await loadData());
   const members = current.members.filter((m) => !ids.includes(m.id));
-  memoryCache = { ...current, members };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  pendingUpdates = { ...pendingUpdates, members };
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    { ...current, members },
+    { members },
+    { immediate: true },
+  );
   if (!isDemoMode()) {
     ids.forEach((id) => deleteMemberPhoto(id).catch(() => {}));
   }
   return { success: true, message: "" };
 };
 
-// Optimistic Attendance Operations with immediate Firestore synchronization
+// Optimistic Attendance Operations with immediate 0ms UI update and guaranteed Firestore synchronization
 export const saveAttendance = async (id: string, records: AttendanceRecord[]) => {
   const current = memoryCache || (await loadData());
   let att = [...current.attendance];
+  const normalizeBranchKey = (b?: string) => (b || "").trim().toLowerCase();
   records.forEach((r) => {
-    // Match by id OR by (date, churchId) to prevent duplicate records for the same date and church
+    // Match by id OR by (date, churchId, branchId) so different branches never overwrite each other
     const idx = att.findIndex(
-      (x) => x.id === r.id || (x.date === r.date && x.churchId === r.churchId)
+      (x) =>
+        x.id === r.id ||
+        (x.date === r.date &&
+          x.churchId === r.churchId &&
+          normalizeBranchKey(x.branchId) === normalizeBranchKey(r.branchId))
     );
     const normalizedRecord: AttendanceRecord = {
       ...r,
@@ -1759,19 +1917,18 @@ export const saveAttendance = async (id: string, records: AttendanceRecord[]) =>
   const membersChanged = promoRes.promotedCount > 0 || autoStatusRes.changedCount > 0;
   const sanitizedMembers: Member[] = JSON.parse(JSON.stringify(autoStatusRes.members));
 
-  memoryCache = {
-    ...current,
-    attendance: sanitizedAtt,
-    members: sanitizedMembers,
-  };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  pendingUpdates = {
-    ...pendingUpdates,
-    attendance: sanitizedAtt,
-    ...(membersChanged ? { members: sanitizedMembers } : {}),
-  };
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    {
+      ...current,
+      attendance: sanitizedAtt,
+      members: sanitizedMembers,
+    },
+    {
+      attendance: sanitizedAtt,
+      ...(membersChanged ? { members: sanitizedMembers } : {}),
+    },
+    { immediate: true },
+  );
 
   if (promoRes.promotedCount > 0) {
     recordActivityNotification({
@@ -1798,11 +1955,11 @@ export const saveAttendance = async (id: string, records: AttendanceRecord[]) =>
 export const deleteAttendanceRecord = async (id: string) => {
   const current = memoryCache || (await loadData());
   const attendance = current.attendance.filter((a) => a.id !== id);
-  memoryCache = { ...current, attendance };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  pendingUpdates = { ...pendingUpdates, attendance };
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    { ...current, attendance },
+    { attendance },
+    { immediate: true },
+  );
 };
 
 export interface RegroupResult {
@@ -1916,19 +2073,18 @@ export const regroupFnfAndFirstTimers = async (
     combineFnfAndFirstTimers: combine,
   };
 
-  memoryCache = {
-    ...current,
-    members: sanitizedMembers,
-    settings: updatedSettings,
-  };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  pendingUpdates = {
-    ...pendingUpdates,
-    members: sanitizedMembers,
-    settings: updatedSettings,
-  };
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    {
+      ...current,
+      members: sanitizedMembers,
+      settings: updatedSettings,
+    },
+    {
+      members: sanitizedMembers,
+      settings: updatedSettings,
+    },
+    { immediate: true },
+  );
 
   return {
     combined: combine,
@@ -1938,8 +2094,8 @@ export const regroupFnfAndFirstTimers = async (
   };
 };
 
-// Settings Operations with instant 0ms local update and coalesced cloud synchronization
-export const updateSettings = async (settings: AppSettings) => {
+// Settings Operations with instant 0ms local update and guaranteed cloud synchronization
+export const updateSettings = async (settings: AppSettings, immediateFlush: boolean = false) => {
   const current = memoryCache || (await loadData());
 
   const oldCombine = current.settings?.combineFnfAndFirstTimers !== false;
@@ -1954,14 +2110,16 @@ export const updateSettings = async (settings: AppSettings) => {
     JSON.stringify(current.settings?.permissions || {}) !== JSON.stringify(settings.permissions || {}) ||
     JSON.stringify(current.settings?.organization || {}) !== JSON.stringify(settings.organization || {});
 
-  memoryCache = { ...current, settings };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("SETTINGS", "settings_updated", memoryCache);
+  const nextData: AppData = { ...current, settings };
+  await commitLocalAndSync(
+    nextData,
+    { settings },
+    immediateFlush ? { immediate: true } : { immediate: false, delayMs: 90 },
+  );
+  emitCoherence("SETTINGS", "settings_updated", memoryCache || nextData);
   if (rightsOrOrgChanged) {
-    emitCoherence("RIGHTS", "permissions_or_org_updated", memoryCache);
+    emitCoherence("RIGHTS", "permissions_or_org_updated", memoryCache || nextData);
   }
-  scheduleInstantSync({ settings }, 140);
 };
 
 export const saveRolePermissions = async (permissions: Record<string, string[]>) => {
@@ -2134,10 +2292,6 @@ export const renameBranchCascade = async (
     notifications,
   };
 
-  memoryCache = updatedData;
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-
   // Notify live React state (App.tsx activeBranchId & currentUser) immediately
   if (typeof window !== "undefined") {
     try {
@@ -2155,18 +2309,19 @@ export const renameBranchCascade = async (
     }
   }
 
-  pendingUpdates = {
-    ...pendingUpdates,
-    settings: finalSettings,
-    members,
-    attendance,
-    transactions,
-    outreachSessions,
-    prayerSchedule,
-    notifications,
-  };
-
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    updatedData,
+    {
+      settings: finalSettings,
+      members,
+      attendance,
+      transactions,
+      outreachSessions,
+      prayerSchedule,
+      notifications,
+    },
+    { immediate: true },
+  );
 };
 
 // Cascade Zone Renaming throughout the entire application and dependencies
@@ -2221,18 +2376,15 @@ export const renameZoneCascade = async (
     notifications,
   };
 
-  memoryCache = updatedData;
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-
-  pendingUpdates = {
-    ...pendingUpdates,
-    settings: updatedSettings,
-    members,
-    notifications,
-  };
-
-  await flushPendingWrites();
+  await commitLocalAndSync(
+    updatedData,
+    {
+      settings: updatedSettings,
+      members,
+      notifications,
+    },
+    { immediate: true },
+  );
 };
 
 // Optimistic Notifications Operations
@@ -2282,19 +2434,21 @@ export const saveTransactions = async (transactions: Transaction[]) => {
     if (idx >= 0) trans[idx] = t;
     else trans.push(t);
   });
-  memoryCache = { ...current, transactions: trans };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  await updateMainDoc({ transactions: trans });
+  await commitLocalAndSync(
+    { ...current, transactions: trans },
+    { transactions: trans },
+    { immediate: true },
+  );
 };
 
 export const addTransaction = async (t: any) => {
   const current = memoryCache || (await loadData());
   const transactions = [...(current.transactions || []), t];
-  memoryCache = { ...current, transactions };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  await updateMainDoc({ transactions });
+  await commitLocalAndSync(
+    { ...current, transactions },
+    { transactions },
+    { immediate: true },
+  );
 
   recordActivityNotification({
     message: `${t.type === "INCOME" ? "Income" : "Expense"} of GHS ${t.amount} recorded for "${t.description}"`,
@@ -2309,10 +2463,11 @@ export const addTransaction = async (t: any) => {
 export const deleteTransaction = async (id: string) => {
   const current = memoryCache || (await loadData());
   const transactions = (current.transactions || []).filter((t) => t.id !== id);
-  memoryCache = { ...current, transactions };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  updateMainDoc({ transactions }).catch(console.error);
+  await commitLocalAndSync(
+    { ...current, transactions },
+    { transactions },
+    { immediate: true },
+  );
 };
 
 // Optimistic Outreach Operations
@@ -2325,11 +2480,9 @@ export const saveOutreachSession = async (session: OutreachSession) => {
   else outreachSessions.push(session);
 
   const sanitized: OutreachSession[] = JSON.parse(JSON.stringify(outreachSessions));
-  memoryCache = { ...current, outreachSessions: sanitized };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("OUTREACH", "outreach_session_saved", memoryCache);
-  scheduleInstantSync({ outreachSessions: sanitized });
+  const nextData: AppData = { ...current, outreachSessions: sanitized };
+  await commitLocalAndSync(nextData, { outreachSessions: sanitized }, { immediate: true });
+  emitCoherence("OUTREACH", "outreach_session_saved", memoryCache || nextData);
 
   recordActivityNotification({
     message: isNew
@@ -2352,22 +2505,18 @@ export const saveOutreachSessions = async (sessions: OutreachSession[]) => {
   });
 
   const sanitized: OutreachSession[] = JSON.parse(JSON.stringify(outreachSessions));
-  memoryCache = { ...current, outreachSessions: sanitized };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("OUTREACH", "outreach_session_saved", memoryCache);
-  scheduleInstantSync({ outreachSessions: sanitized });
+  const nextData: AppData = { ...current, outreachSessions: sanitized };
+  await commitLocalAndSync(nextData, { outreachSessions: sanitized }, { immediate: true });
+  emitCoherence("OUTREACH", "outreach_session_saved", memoryCache || nextData);
 };
 
 export const deleteOutreachSession = async (id: string) => {
   const current = memoryCache || (await loadData());
   const outreachSessions = (current.outreachSessions || []).filter((s) => s.id !== id);
   const sanitized: OutreachSession[] = JSON.parse(JSON.stringify(outreachSessions));
-  memoryCache = { ...current, outreachSessions: sanitized };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("OUTREACH", "outreach_session_saved", memoryCache);
-  scheduleInstantSync({ outreachSessions: sanitized });
+  const nextData: AppData = { ...current, outreachSessions: sanitized };
+  await commitLocalAndSync(nextData, { outreachSessions: sanitized }, { immediate: true });
+  emitCoherence("OUTREACH", "outreach_session_saved", memoryCache || nextData);
 };
 
 export const savePrayerSlot = async (slot: PrayerSlot) => {
@@ -2391,11 +2540,9 @@ export const savePrayerSlot = async (slot: PrayerSlot) => {
   else prayerSchedule.push(normalizedSlot);
 
   const sanitized: PrayerSlot[] = JSON.parse(JSON.stringify(prayerSchedule));
-  memoryCache = { ...current, prayerSchedule: sanitized };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("OUTREACH", "prayer_slot_saved", memoryCache);
-  scheduleInstantSync({ prayerSchedule: sanitized });
+  const nextData: AppData = { ...current, prayerSchedule: sanitized };
+  await commitLocalAndSync(nextData, { prayerSchedule: sanitized }, { immediate: true });
+  emitCoherence("OUTREACH", "prayer_slot_saved", memoryCache || nextData);
 
   if (isNew || normalizedSlot.isCompleted) {
     recordActivityNotification({
@@ -2432,11 +2579,9 @@ export const savePrayerSlots = async (slots: PrayerSlot[]) => {
   });
 
   const sanitized: PrayerSlot[] = JSON.parse(JSON.stringify(prayerSchedule));
-  memoryCache = { ...current, prayerSchedule: sanitized };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("OUTREACH", "prayer_slot_saved", memoryCache);
-  scheduleInstantSync({ prayerSchedule: sanitized });
+  const nextData: AppData = { ...current, prayerSchedule: sanitized };
+  await commitLocalAndSync(nextData, { prayerSchedule: sanitized }, { immediate: true });
+  emitCoherence("OUTREACH", "prayer_slot_saved", memoryCache || nextData);
 
   const completedCount = slots.filter((s) => s.isCompleted).length;
   if (completedCount > 0) {
@@ -2452,11 +2597,9 @@ export const deletePrayerSlot = async (id: string) => {
   const current = memoryCache || (await loadData());
   const prayerSchedule = (current.prayerSchedule || []).filter((s) => s.id !== id);
   const sanitized: PrayerSlot[] = JSON.parse(JSON.stringify(prayerSchedule));
-  memoryCache = { ...current, prayerSchedule: sanitized };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  emitCoherence("OUTREACH", "prayer_slot_saved", memoryCache);
-  scheduleInstantSync({ prayerSchedule: sanitized });
+  const nextData: AppData = { ...current, prayerSchedule: sanitized };
+  await commitLocalAndSync(nextData, { prayerSchedule: sanitized }, { immediate: true });
+  emitCoherence("OUTREACH", "prayer_slot_saved", memoryCache || nextData);
 };
 
 export const clearAllData = async () => {
@@ -2519,10 +2662,11 @@ export const hashPasscode = async (passcode: string) => {
 
 export const updateTargets = async (targets: any) => {
   const current = memoryCache || (await loadData());
-  memoryCache = { ...current, targets };
-  saveLocalCache(memoryCache);
-  notifySubscribers(memoryCache);
-  await updateMainDoc({ targets });
+  await commitLocalAndSync(
+    { ...current, targets },
+    { targets },
+    { immediate: true },
+  );
 };
 
 export const generateOutreachSchedule = async (targetMembers: any[], dates: string[], teacherId?: string) => {
@@ -2611,11 +2755,11 @@ export const generateOutreachSchedule = async (targetMembers: any[], dates: stri
       JSON.stringify([...existingSessions, ...newSessions])
     );
     const updated = { ...data, outreachSessions: updatedSessions };
-    memoryCache = updated;
-    saveLocalCache(updated);
-    notifySubscribers(updated);
-    pendingUpdates = { ...pendingUpdates, outreachSessions: updatedSessions };
-    await flushPendingWrites();
+    await commitLocalAndSync(
+      updated,
+      { outreachSessions: updatedSessions },
+      { immediate: true },
+    );
     return {
       success: true,
       data: updatedSessions,
@@ -2712,11 +2856,11 @@ export const generatePrayerSchedule = async (prayerWeek: Date, targetMembers: Me
       JSON.stringify([...existingSchedule, ...newSlots])
     );
     const updated = { ...data, prayerSchedule: updatedSchedule };
-    memoryCache = updated;
-    saveLocalCache(updated);
-    notifySubscribers(updated);
-    pendingUpdates = { ...pendingUpdates, prayerSchedule: updatedSchedule };
-    await flushPendingWrites();
+    await commitLocalAndSync(
+      updated,
+      { prayerSchedule: updatedSchedule },
+      { immediate: true },
+    );
 
     return {
       success: true,
