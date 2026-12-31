@@ -5508,7 +5508,7 @@ const Settings: React.FC<SettingsProps> = ({
                         </p>
                       </div>
 
-                      {isAdmin && (
+                      {(isAdmin || isSuperAdmin || currentUser.role === "DIRECTORATE_HEAD") && (
                         <button
                           type="button"
                           onClick={handleMigrateShards}

@@ -188,8 +188,14 @@ const Login: React.FC<LoginProps> = ({ onLogin, pendingLinkLabel, festiveConfig 
       let result = await verifyPasscode(cleanName, passcode, true);
 
       // If local authentication fails and user is online, refresh from cloud and retry
-      if (!result.success && result.message === "Invalid credentials." && (typeof window === "undefined" || navigator.onLine !== false)) {
-        await loadData(true);
+      if (!result.success && (result.message === "Invalid credentials." || dataCount === 0) && (typeof window === "undefined" || navigator.onLine !== false)) {
+        const fresh = await loadData(true);
+        setDataCount(fresh.members?.length || 0);
+        if (!fresh.members || fresh.members.length === 0) {
+          setError("Could not connect to the cloud database (0 accounts loaded). Verify Firestore rules are deployed and tap Sync.");
+          setIsLoading(false);
+          return;
+        }
         result = await verifyPasscode(cleanName, passcode, false);
       } else if (!result.success) {
         setError(result.message || "Login failed");

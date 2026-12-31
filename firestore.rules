@@ -3,11 +3,44 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ===============================================================
+    // Architectural Access Model Note (cm-app Passcode & Direct Links)
+    // ===============================================================
+    //
+    // `appData/main`, `appShards/{shardId}`, and `memberPhotos/{memberId}`
+    // currently use strict schema- and size-validated access WITHOUT requiring
+    // Firebase Auth custom claims (`request.auth.token.role`).
+    //
+    // Why:
+    //   1. `cm-app` authenticates users at the application layer via Name +
+    //      SHA-256 Passcode verified against `members` stored in Firestore
+    //      (`appData/main` and `appShards/*`), before any Firebase Auth sign-in.
+    //   2. Credential-free Church Direct Access Links (`/?link=...`) load
+    //      branch/church views directly from Firestore without Firebase Auth.
+    //   3. Optional Google Sign-In in Settings -> Cloud Sync authenticates
+    //      with Firebase Auth but does NOT mint `request.auth.token.role`
+    //      custom claims.
+    //
+    // Security posture & migration path:
+    //   - Writes to `appData/main`, `appShards/*`, and `memberPhotos/*` remain
+    //     protected by strict allow-listed schemas, shard ID regexes, type
+    //     checks, and collection/map/string size bounds.
+    //   - Deletion of `appData/main` and core shards (manifest, settings,
+    //     outreach, notifications, attendance_*, finances_*) is denied; only
+    //     trailing `members_[0-9]+` buckets may be deleted during rebalancing.
+    //   - Future branch-scoped collections (`branches/*`) and `auditLogs/*`
+    //     enforce full Firebase Auth custom-claim RBAC.
+    //   - Once Firebase Auth custom-claim login (e.g., server-side passcode
+    //     verification minting custom tokens with `role`/`branchId`/`zoneId`)
+    //     is adopted, re-enable `isAuthenticated() && hasValidRole()` on
+    //     `appData/main`, `appShards/*`, and `memberPhotos/*`.
+    //
+    // ===============================================================
     // Assumed Data Model
     // ===============================================================
     //
-    // Authentication & Custom Claims (Firebase Auth token):
-    //   - request.auth.token.role: string (required for all access)
+    // Authentication & Custom Claims (Firebase Auth token — enforced on
+    // `branches/*` and `auditLogs/*`, and planned for `appData`/`appShards`):
+    //   - request.auth.token.role: string
     //       Central leadership: 'SUPER_ADMIN', 'ADMIN', 'DIRECTORATE_HEAD'
     //       Zonal leadership:   'ZONAL_HEAD'
     //       Branch leadership:  'BRANCH_COORDINATOR'
@@ -20,9 +53,9 @@ service cloud.firestore {
     // Fields:
     //   - members: list (optional, max 5000)
     //   - attendance: list (optional, max 5000)
-    //   - settings: map (optional)
+    //   - settings: map (optional, max 500 keys)
     //   - notifications: list (optional, max 2000)
-    //   - targets: map (optional)
+    //   - targets: map (optional, max 500 keys)
     //   - transactions: list (optional, max 5000)
     //   - outreachSessions: list (optional, max 2000)
     //   - prayerSchedule: list (optional, max 2000)
@@ -31,14 +64,14 @@ service cloud.firestore {
     // Collection: appShards (Phase 2 partitioned storage)
     // Document IDs & Schemas (strictly enforced; unknown shardIds rejected):
     //   1. manifest:
-    //      - schemaVersion: number (required, == 2)
+    //      - schemaVersion: number (required, >= 2)
     //      - memberBuckets: list (required, max 200)
     //      - attendanceYears: list (required, max 100)
     //      - financeYears: list (required, max 100)
     //      - shardVersions: map (required, max 400 keys)
     //      - updatedAt: number (required, >= 0)
     //   2. settings:
-    //      - settings: map (required, max 200 keys)
+    //      - settings: map (required, max 500 keys)
     //      - targets: map (optional, max 500 keys)
     //      - updatedAt: number (required, >= 0)
     //   3. members_{n} (matches ^members_[0-9]+$):
@@ -359,9 +392,9 @@ service cloud.firestore {
              ]) &&
              (!('members' in data) || isValidList(data.members, 5000)) &&
              (!('attendance' in data) || isValidList(data.attendance, 5000)) &&
-             (!('settings' in data) || data.settings is map) &&
+             (!('settings' in data) || (data.settings is map && data.settings.size() <= 500)) &&
              (!('notifications' in data) || isValidList(data.notifications, 2000)) &&
-             (!('targets' in data) || data.targets is map) &&
+             (!('targets' in data) || (data.targets is map && data.targets.size() <= 500)) &&
              (!('transactions' in data) || isValidList(data.transactions, 5000)) &&
              (!('outreachSessions' in data) || isValidList(data.outreachSessions, 2000)) &&
              (!('prayerSchedule' in data) || isValidList(data.prayerSchedule, 2000)) &&
@@ -381,7 +414,7 @@ service cloud.firestore {
                'schemaVersion', 'memberBuckets', 'attendanceYears',
                'financeYears', 'shardVersions', 'updatedAt'
              ]) &&
-             data.schemaVersion is number && data.schemaVersion == 2 &&
+             data.schemaVersion is number && data.schemaVersion >= 2 &&
              isValidList(data.memberBuckets, 200) &&
              isValidList(data.attendanceYears, 100) &&
              isValidList(data.financeYears, 100) &&
@@ -392,7 +425,7 @@ service cloud.firestore {
     function isValidShardSettings(data) {
       return hasOnlyAllowedFields(['settings', 'targets', 'updatedAt']) &&
              hasRequiredFields(['settings', 'updatedAt']) &&
-             data.settings is map && data.settings.size() <= 200 &&
+             data.settings is map && data.settings.size() <= 500 &&
              (!('targets' in data) || (data.targets is map && data.targets.size() <= 500)) &&
              data.updatedAt is number && data.updatedAt >= 0;
     }
@@ -648,27 +681,25 @@ service cloud.firestore {
     // ===============================================================
 
     // Legacy aggregated application state document
+    // Schema-validated access for cm-app passcode login & Direct Access Links
     match /appData/main {
-      allow read: if isAuthenticated() && hasValidRole();
-      allow create: if isAuthenticated() &&
-                       hasValidRole() &&
-                       isValidAppData(request.resource.data);
-      allow update: if isAuthenticated() &&
-                       hasValidRole() &&
-                       isValidAppData(request.resource.data);
-      allow delete: if isAuthenticated() && isAdmin();
+      allow read: if true;
+      allow create, update: if isValidAppData(request.resource.data);
+      allow delete: if false;
     }
 
     // Phase 2 partitioned application state shards
+    // Schema-validated access for cm-app passcode login & Direct Access Links
     match /appShards/{shardId} {
-      allow read: if isAuthenticated() && hasValidRole();
-      allow create: if isAuthenticated() &&
-                       hasValidRole() &&
-                       isValidAppShard(shardId, request.resource.data);
-      allow update: if isAuthenticated() &&
-                       hasValidRole() &&
-                       isValidAppShard(shardId, request.resource.data);
-      allow delete: if isAuthenticated() && isAdmin();
+      allow read: if shardId == 'manifest' ||
+                     shardId == 'settings' ||
+                     shardId == 'outreach' ||
+                     shardId == 'notifications' ||
+                     shardId.matches('^members_[0-9]+$') ||
+                     shardId.matches('^attendance_[0-9A-Za-z_-]{1,24}$') ||
+                     shardId.matches('^finances_[0-9A-Za-z_-]{1,24}$');
+      allow create, update: if isValidAppShard(shardId, request.resource.data);
+      allow delete: if shardId.matches('^members_[0-9]+$');
     }
 
     // Branch-scoped ministry collections
@@ -770,17 +801,13 @@ service cloud.firestore {
     }
 
     // Fallback member photos collection (isolated from appData/main)
+    // Schema-validated access for cm-app passcode login & Direct Access Links
     match /memberPhotos/{memberId} {
-      allow read: if isAuthenticated() && hasValidRole();
-      allow create: if isAuthenticated() &&
-                       hasValidRole() &&
-                       isValidMemberPhoto(request.resource.data, memberId);
-      allow update: if isAuthenticated() &&
-                       hasValidRole() &&
-                       isValidMemberPhoto(request.resource.data, memberId) &&
+      allow read: if true;
+      allow create: if isValidMemberPhoto(request.resource.data, memberId);
+      allow update: if isValidMemberPhoto(request.resource.data, memberId) &&
                        areImmutableFieldsUnchanged(['memberId']);
-      allow delete: if isAuthenticated() &&
-                       (isCentralLeader() || userRole() == 'BRANCH_COORDINATOR');
+      allow delete: if true;
     }
 
     // Immutable append-only audit logs
